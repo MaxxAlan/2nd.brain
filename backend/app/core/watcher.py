@@ -335,7 +335,7 @@ class DirectoryWatcher:
         print(f"Starting initial scan of {len(paths)} monitored paths")
         activity_logger.info("watcher", f"Starting scan of {len(paths)} monitored paths")
         
-        MAX_FILES_PER_PATH = 500
+        MAX_FILES_PER_PATH = 10000
         MAX_FILE_SIZE = 5 * 1024 * 1024  # 5MB default
         MAX_DOC_SIZE = 50 * 1024 * 1024  # 50MB for documents (PDF, DOCX, etc.)
         MAX_VIDEO_SIZE = 80 * 1024 * 1024 * 1024  # 80GB for video files
