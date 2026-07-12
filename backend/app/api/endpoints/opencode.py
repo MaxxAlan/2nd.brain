@@ -10,6 +10,7 @@ class OpenCodeRequest(BaseModel):
     prompt: str
     workdir: Optional[str] = None
     timeout: int = 300  # 5 min default
+    auto: Optional[bool] = False
 
 @router.post("/execute")
 async def execute_opencode(req: OpenCodeRequest):
@@ -37,21 +38,25 @@ async def execute_opencode(req: OpenCodeRequest):
                 opencode_exe = npm_path
 
     cmd_parts = [opencode_exe, "run", req.prompt]
+    if req.auto:
+        cmd_parts.append("--auto")
     if req.workdir:
-        cmd_parts.extend(["--workdir", req.workdir])
+        cmd_parts.extend(["--dir", req.workdir])
     else:
         from app.config import settings
-        cmd_parts.extend(["--workdir", str(settings.BASE_DIR)])
+        cmd_parts.extend(["--dir", str(settings.BASE_DIR)])
 
     try:
         if sys.platform == "win32":
             # On Windows, resolve .cmd/batch files via shell execution
             cmd_str = f'"{opencode_exe}" run "{req.prompt.replace(chr(34), chr(92)+chr(34))}"'
+            if req.auto:
+                cmd_str += ' --auto'
             if req.workdir:
-                cmd_str += f' --workdir "{req.workdir}"'
+                cmd_str += f' --dir "{req.workdir}"'
             else:
                 from app.config import settings
-                cmd_str += f' --workdir "{settings.BASE_DIR}"'
+                cmd_str += f' --dir "{settings.BASE_DIR}"'
                 
             process = await asyncio.create_subprocess_shell(
                 cmd_str,

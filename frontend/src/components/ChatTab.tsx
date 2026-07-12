@@ -114,7 +114,7 @@ export default function ChatTab({
     setOpencodeLoading(true);
     setPendingOpencode({ task, msgIdx });
     try {
-      const res = await axios.post(`${API_BASE}/opencode/execute`, { prompt: task, timeout: 300 });
+      const res = await axios.post(`${API_BASE}/opencode/execute`, { prompt: task, timeout: 300, auto: isAdminMode });
       const result = res.data;
       const outputMsg: ChatMessage = {
         role: "assistant",
