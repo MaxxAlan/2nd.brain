@@ -28,12 +28,29 @@ async def execute_opencode(req: OpenCodeRequest):
         from app.config import settings
         cmd_parts.extend(["--workdir", str(settings.BASE_DIR)])
 
+    import sys
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmd_parts,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-        )
+        if sys.platform == "win32":
+            # On Windows, resolve .cmd/batch files via shell execution
+            cmd_str = f'opencode run "{req.prompt.replace(chr(34), chr(92)+chr(34))}"'
+            if req.workdir:
+                cmd_str += f' --workdir "{req.workdir}"'
+            else:
+                from app.config import settings
+                cmd_str += f' --workdir "{settings.BASE_DIR}"'
+                
+            process = await asyncio.create_subprocess_shell(
+                cmd_str,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+        else:
+            process = await asyncio.create_subprocess_exec(
+                *cmd_parts,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            
         stdout, stderr = await asyncio.wait_for(
             process.communicate(),
             timeout=req.timeout,
@@ -41,6 +58,10 @@ async def execute_opencode(req: OpenCodeRequest):
 
         stdout_text = stdout.decode("utf-8", errors="replace").strip()
         stderr_text = stderr.decode("utf-8", errors="replace").strip()
+
+        # Check if command not recognized on Windows shell
+        if sys.platform == "win32" and "not recognized as an internal or external command" in stderr_text:
+            raise HTTPException(status_code=500, detail="opencode not found in PATH — install it first")
 
         return {
             "success": process.returncode == 0,
