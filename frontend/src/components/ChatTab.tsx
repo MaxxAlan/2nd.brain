@@ -28,6 +28,7 @@ export default function ChatTab({
   const [shellLoading, setShellLoading] = useState(false);
   const [pendingShell, setPendingShell] = useState<{ command: string; msgIdx: number } | null>(null);
   const [isAdminMode, setIsAdminMode] = useState(false);
+  const [executedMsgIndices, setExecutedMsgIndices] = useState<number[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const scrollToBottom = () => {
@@ -44,6 +45,7 @@ export default function ChatTab({
     const lastMsgIdx = chatMessages.length - 1;
     const lastMsg = chatMessages[lastMsgIdx];
     if (lastMsg.role !== "assistant") return;
+    if (executedMsgIndices.includes(lastMsgIdx)) return;
     
     const ocMatch = lastMsg.content.match(/\[OPENCODE:\s*(.+?)\]/);
     const shellMatch = lastMsg.content.match(/\[SHELL:\s*(.+?)\]/);
@@ -53,7 +55,7 @@ export default function ChatTab({
     } else if (shellMatch && !shellLoading && (!pendingShell || pendingShell.msgIdx !== lastMsgIdx)) {
       handleExecuteShell(shellMatch[1], lastMsgIdx);
     }
-  }, [chatMessages, isAdminMode, chatLoading, opencodeLoading, shellLoading, pendingOpencode, pendingShell]);
+  }, [chatMessages, isAdminMode, chatLoading, opencodeLoading, shellLoading, pendingOpencode, pendingShell, executedMsgIndices]);
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -121,11 +123,13 @@ export default function ChatTab({
           : `**opencode gặp lỗi (exit code ${result.returncode}):**\n\n\`\`\`\n${result.output}\n\`\`\``
       };
       setChatMessages((prev) => [...prev, outputMsg]);
+      setExecutedMsgIndices((prev) => [...prev, msgIdx]);
     } catch (err: any) {
       setChatMessages((prev) => [
         ...prev,
         { role: "assistant", content: `Lỗi khi gọi opencode: ${err?.response?.data?.detail || err.message}` }
       ]);
+      setExecutedMsgIndices((prev) => [...prev, msgIdx]);
     } finally {
       setOpencodeLoading(false);
       setPendingOpencode(null);
@@ -145,11 +149,13 @@ export default function ChatTab({
           : `**Lệnh gặp lỗi (exit code ${result.returncode}):**\n\n\`\`\`\n${result.output}\n\`\`\``
       };
       setChatMessages((prev) => [...prev, outputMsg]);
+      setExecutedMsgIndices((prev) => [...prev, msgIdx]);
     } catch (err: any) {
       setChatMessages((prev) => [
         ...prev,
         { role: "assistant", content: `Lỗi khi chạy lệnh shell: ${err?.response?.data?.detail || err.message}` }
       ]);
+      setExecutedMsgIndices((prev) => [...prev, msgIdx]);
     } finally {
       setShellLoading(false);
       setPendingShell(null);
@@ -198,7 +204,11 @@ export default function ChatTab({
                     <div style={{ fontSize: "13px", color: "var(--text-primary)", marginBottom: "10px", fontStyle: "italic" }}>
                       "{ocMatch[1]}"
                     </div>
-                    {pendingOpencode?.msgIdx === idx && opencodeLoading ? (
+                    {executedMsgIndices.includes(idx) ? (
+                      <div style={{ fontSize: "12px", color: "var(--color-emerald, #10b981)", fontWeight: 600, display: "flex", alignItems: "center", gap: "4px" }}>
+                        <Terminal size={12} /> ✓ Đã thực thi tự động
+                      </div>
+                    ) : pendingOpencode?.msgIdx === idx && opencodeLoading ? (
                       <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                         <Activity size={12} className="animate-spin" style={{ display: "inline", marginRight: "6px" }} />
                         Đang chạy opencode...
@@ -246,7 +256,11 @@ export default function ChatTab({
                     <div style={{ fontSize: "13px", color: "var(--text-primary)", marginBottom: "10px", fontStyle: "italic", fontFamily: "var(--font-mono)" }}>
                       "{shellMatch[1]}"
                     </div>
-                    {pendingShell?.msgIdx === idx && shellLoading ? (
+                    {executedMsgIndices.includes(idx) ? (
+                      <div style={{ fontSize: "12px", color: "var(--color-emerald, #10b981)", fontWeight: 600, display: "flex", alignItems: "center", gap: "4px" }}>
+                        <Terminal size={12} /> ✓ Đã thực thi tự động
+                      </div>
+                    ) : pendingShell?.msgIdx === idx && shellLoading ? (
                       <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                         <Activity size={12} className="animate-spin" style={{ display: "inline", marginRight: "6px" }} />
                         Đang chạy lệnh...
