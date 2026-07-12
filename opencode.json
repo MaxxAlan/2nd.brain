@@ -1,0 +1,14 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": [
+    "./tools/ponytail/.opencode/plugins/ponytail.mjs",
+    "./tools/caveman/src/plugins/opencode/plugin.js"
+  ],
+  "skills": {
+    "paths": [
+      "./tools/ponytail/skills",
+      "./tools/caveman/skills",
+      "./tools/understand-anything/understand-anything-plugin/skills"
+    ]
+  }
+}
