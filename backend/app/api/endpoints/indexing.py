@@ -26,3 +26,14 @@ async def stop_indexing():
     """Request stop (finishes current file first)."""
     indexing_state.running = False
     return {"status": "stopping"}
+
+
+@router.post("/summarize-all")
+async def start_summarize_all(background_tasks: BackgroundTasks):
+    """Start manual Tier 4: AI Summarize All files in background."""
+    if indexing_state.running:
+        return {"status": "already_running", **indexing_state.snapshot()}
+
+    from app.core.indexer import summarize_all
+    background_tasks.add_task(summarize_all)
+    return {"status": "started"}

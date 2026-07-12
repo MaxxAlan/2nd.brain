@@ -41,6 +41,17 @@ export default function FilesTab({ monitoredPaths, setMonitoredPaths, filesList,
     }
   };
 
+  const handleStartSummarizeAll = async () => {
+    try {
+      const res = await axios.post(`${API_BASE}/indexing/summarize-all`);
+      if (res.data.status === "started") {
+        setIndexing({ running: true, total: 0, done: 0, current_file: "", errors: 0, elapsed: 0 });
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   const handleStopIndexing = async () => {
     try {
       await axios.post(`${API_BASE}/indexing/stop`);
@@ -119,12 +130,17 @@ export default function FilesTab({ monitoredPaths, setMonitoredPaths, filesList,
       {/* Indexing Control */}
       <div className="card">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-          <h2>Indexing Pipeline (3-Tier)</h2>
+          <h2>Indexing Pipeline (4-Tier)</h2>
           <div style={{ display: "flex", gap: "8px" }}>
             {!indexing?.running ? (
-              <button className="btn btn-primary" onClick={handleStartIndexing}>
-                <Play size={14} /> Index All
-              </button>
+              <>
+                <button className="btn btn-primary" onClick={handleStartIndexing} title="Index all files (Tier 1 to Tier 3)">
+                  <Play size={14} /> Index All (T1-T3)
+                </button>
+                <button className="btn" style={{ background: "var(--color-indigo, #6366f1)", color: "white" }} onClick={handleStartSummarizeAll} title="Generate AI Summary for all files (Tier 4 - Manual)">
+                  <Play size={14} /> AI Summarize All (T4)
+                </button>
+              </>
             ) : (
               <button className="btn btn-danger" onClick={handleStopIndexing}>
                 <Square size={14} /> Stop
@@ -165,6 +181,7 @@ export default function FilesTab({ monitoredPaths, setMonitoredPaths, filesList,
           <span><strong>T1</strong> Metadata + Hash + Lang</span>
           <span><strong>T2</strong> Embedding (nomic-embed)</span>
           <span><strong>T3</strong> AI Summary (chỉ file quan trọng)</span>
+          <span><strong>T4</strong> AI Summarize All (Tóm tắt tất cả - Thủ công)</span>
         </div>
       </div>
 

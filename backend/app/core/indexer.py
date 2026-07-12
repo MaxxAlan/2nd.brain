@@ -389,4 +389,74 @@ async def index_all(paths: list[str] = None):
     }
 
 
-import os
+async def summarize_all():
+    """Manual Tier 4: AI Summarize All files. Generates AI summary for all indexed files."""
+    if indexing_state.running:
+        return {"status": "already_running", **indexing_state.snapshot()}
+
+    indexing_state.running = True
+    indexing_state.done = 0
+    indexing_state.errors = 0
+    indexing_state.current_file = ""
+    indexing_state.started_at = time.time()
+
+    try:
+        # Check Ollama availability
+        ollama_online = False
+        try:
+            import httpx
+            async with httpx.AsyncClient(timeout=2.0) as client:
+                r = await client.get(f"{settings.OLLAMA_HOST}/api/tags")
+                ollama_online = r.status_code == 200
+        except Exception:
+            pass
+
+        if not ollama_online:
+            raise Exception("Ollama is offline. Cannot perform AI summarization.")
+
+        # Get all files from database
+        from app.db.sqlite import get_db_connection
+        conn = get_db_connection()
+        files = conn.execute("SELECT id, path, filename FROM files").fetchall()
+        conn.close()
+
+        indexing_state.total = len(files)
+        print(f"[SUMMARIZE-ALL] Starting AI summary for {len(files)} files...")
+
+        for i, file in enumerate(files):
+            if not indexing_state.running:
+                break
+            fp_path = Path(file["path"])
+            indexing_state.current_file = file["filename"]
+            indexing_state.done = i
+
+            if not fp_path.exists():
+                continue
+
+            try:
+                # Parse text
+                parsed = DocumentParser.parse_file(fp_path)
+                full_text = parsed["text"]
+                if full_text.strip():
+                    print(f"[T4] Summarizing: {file['filename']}")
+                    activity_logger.info("indexer", f"T4 summarizing: {file['filename']}")
+                    summary_data = await tier3_summary(full_text, file["filename"])
+                    
+                    # Update file summary in DB
+                    conn = get_db_connection()
+                    conn.execute("UPDATE files SET summary = ? WHERE id = ?", (summary_data["summary"], file["id"]))
+                    conn.commit()
+                    conn.close()
+            except Exception as e:
+                indexing_state.errors += 1
+                print(f"[SUMMARIZE-ALL] Error summarizing {file['filename']}: {e}")
+            await asyncio.sleep(0.1)  # yield to event loop & avoid CPU choke
+
+        indexing_state.done = len(files)
+    finally:
+        indexing_state.running = False
+
+    return {
+        "status": "completed",
+        **indexing_state.snapshot()
+    }
