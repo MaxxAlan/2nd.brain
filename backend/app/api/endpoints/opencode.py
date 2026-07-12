@@ -20,19 +20,33 @@ async def execute_opencode(req: OpenCodeRequest):
     if not req.prompt.strip():
         raise HTTPException(status_code=400, detail="Prompt cannot be empty")
 
-    cmd_parts = ["opencode", "run", req.prompt]
+    import os
+    import sys
+    import shutil
+
+    # Resolve opencode executable path
+    opencode_exe = "opencode"
+    path = shutil.which("opencode")
+    if path:
+        opencode_exe = path
+    elif sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        if appdata:
+            npm_path = os.path.join(appdata, "npm", "opencode.cmd")
+            if os.path.exists(npm_path):
+                opencode_exe = npm_path
+
+    cmd_parts = [opencode_exe, "run", req.prompt]
     if req.workdir:
         cmd_parts.extend(["--workdir", req.workdir])
     else:
-        import os
         from app.config import settings
         cmd_parts.extend(["--workdir", str(settings.BASE_DIR)])
 
-    import sys
     try:
         if sys.platform == "win32":
             # On Windows, resolve .cmd/batch files via shell execution
-            cmd_str = f'opencode run "{req.prompt.replace(chr(34), chr(92)+chr(34))}"'
+            cmd_str = f'"{opencode_exe}" run "{req.prompt.replace(chr(34), chr(92)+chr(34))}"'
             if req.workdir:
                 cmd_str += f' --workdir "{req.workdir}"'
             else:
