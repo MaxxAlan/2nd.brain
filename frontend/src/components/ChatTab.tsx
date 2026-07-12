@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Markdown from "react-markdown";
 import { MessageSquare, Activity, Bookmark, Terminal } from "lucide-react";
 import type { ChatMessage } from "../types";
@@ -27,6 +27,24 @@ export default function ChatTab({
   const [opencodeLoading, setOpencodeLoading] = useState(false);
   const [shellLoading, setShellLoading] = useState(false);
   const [pendingShell, setPendingShell] = useState<{ command: string; msgIdx: number } | null>(null);
+  const [isAdminMode, setIsAdminMode] = useState(false);
+
+  useEffect(() => {
+    if (!isAdminMode || chatMessages.length === 0 || chatLoading) return;
+    
+    const lastMsgIdx = chatMessages.length - 1;
+    const lastMsg = chatMessages[lastMsgIdx];
+    if (lastMsg.role !== "assistant") return;
+    
+    const ocMatch = lastMsg.content.match(/\[OPENCODE:\s*(.+?)\]/);
+    const shellMatch = lastMsg.content.match(/\[SHELL:\s*(.+?)\]/);
+    
+    if (ocMatch && !opencodeLoading && (!pendingOpencode || pendingOpencode.msgIdx !== lastMsgIdx)) {
+      handleExecuteOpencode(ocMatch[1], lastMsgIdx);
+    } else if (shellMatch && !shellLoading && (!pendingShell || pendingShell.msgIdx !== lastMsgIdx)) {
+      handleExecuteShell(shellMatch[1], lastMsgIdx);
+    }
+  }, [chatMessages, isAdminMode, chatLoading, opencodeLoading, shellLoading, pendingOpencode, pendingShell]);
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -303,6 +321,14 @@ export default function ChatTab({
               onChange={(e) => setUseCloud(e.target.checked)}
             />
             Gemini Cloud
+          </label>
+          <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "#ef4444", fontWeight: 600 }}>
+            <input
+              type="checkbox"
+              checked={isAdminMode}
+              onChange={(e) => setIsAdminMode(e.target.checked)}
+            />
+            Admin Auto-Run (Tự động chạy)
           </label>
           <button type="submit" className="btn btn-primary" disabled={chatLoading || !chatInput.trim()}>
             Gửi
