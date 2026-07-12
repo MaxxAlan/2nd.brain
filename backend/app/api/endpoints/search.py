@@ -42,8 +42,11 @@ async def qa_endpoint(payload: QAQuery):
         activity_logger.info("qa", f"Q&A query: {payload.query[:50]}...",
                             {"cloud": payload.use_cloud, "intent": routing["intent"], "model": routing["model"]})
 
+        # Generate query embedding once to avoid redundant Ollama calls
+        query_vector = await LLMService.get_embedding(payload.query)
+
         # 1. Retrieve local context
-        search_results = await HybridSearch.search(payload.query, limit=payload.limit)
+        search_results = await HybridSearch.search(payload.query, limit=payload.limit, query_vector=query_vector)
         
         # 2. Format context
         if not search_results:
@@ -55,20 +58,20 @@ async def qa_endpoint(payload: QAQuery):
             ])
             
         # 3. Retrieve user memories using semantic search
-        memories = await SQLiteDB.search_memories_semantic(payload.query, limit=10)
+        memories = await SQLiteDB.search_memories_semantic(payload.query, limit=10, query_vector=query_vector)
         memories_str = "\n".join([
             f"- [{m.get('score', '?')}] {m['key']}: {m['value'][:200]}"
             for m in memories if m["type"] != "error_alert"
         ])
         
-        errors = await SQLiteDB.search_memories_semantic(payload.query, limit=5)
+        errors = await SQLiteDB.search_memories_semantic(payload.query, limit=5, query_vector=query_vector)
         errors_str = "\n".join([
             f"- [{m.get('score', '?')}] {m['key']} (Solution: {m['value'][:200]})"
             for m in errors if m["type"] == "error_alert"
         ])
             
         # 3b. Retrieve thinking profiles (user's cognitive style from past prompts)
-        all_memories = await SQLiteDB.search_memories_semantic(payload.query, limit=20)
+        all_memories = await SQLiteDB.search_memories_semantic(payload.query, limit=20, query_vector=query_vector)
         profiles = [m for m in all_memories if m["type"] == "thinking_profile"]
         profiles_str = "\n".join([
             f"- {m['key']}: {m['value'][:300]}"

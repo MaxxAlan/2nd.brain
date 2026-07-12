@@ -332,7 +332,7 @@ class SQLiteDB:
         return [dict(r) for r in rows]
 
     @staticmethod
-    async def search_memories_semantic(query: str, limit: int = 10, min_score: float = 0.3) -> List[Dict[str, Any]]:
+    async def search_memories_semantic(query: str, limit: int = 10, min_score: float = 0.3, query_vector: List[float] = None) -> List[Dict[str, Any]]:
         """
         Search memories by cosine similarity against query embedding.
         Returns memories ranked by relevance score.
@@ -341,11 +341,12 @@ class SQLiteDB:
         import json as _json
         
         # Get query embedding
-        try:
-            from app.services.ollama_client import LLMService
-            query_vector = await LLMService.get_embedding(query)
-        except Exception:
-            query_vector = None
+        if query_vector is None:
+            try:
+                from app.services.ollama_client import LLMService
+                query_vector = await LLMService.get_embedding(query)
+            except Exception:
+                query_vector = None
         
         # If no embedding available, fall back to recency
         if query_vector is None:

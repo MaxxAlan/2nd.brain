@@ -6,7 +6,7 @@ from app.services.ollama_client import LLMService
 
 class HybridSearch:
     @staticmethod
-    async def search(query: str, limit: int = 10, k: int = 60) -> List[Dict[str, Any]]:
+    async def search(query: str, limit: int = 10, k: int = 60, query_vector: List[float] = None) -> List[Dict[str, Any]]:
         """
         Performs Hybrid Search using Reciprocal Rank Fusion (RRF).
         Combines SQLite FTS5 (Keyword) and LanceDB (Semantic) search.
@@ -18,7 +18,8 @@ class HybridSearch:
         keyword_results = SQLiteDB.keyword_search(query, limit=50)
         
         # 2. Fetch Semantic results (Vector)
-        query_vector = await LLMService.get_embedding(query)
+        if query_vector is None:
+            query_vector = await LLMService.get_embedding(query)
         vector_results = VectorDB.search_similarity(query_vector, limit=50)
         
         # 3. Perform Reciprocal Rank Fusion (RRF)
