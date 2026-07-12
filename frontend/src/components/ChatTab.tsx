@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Markdown from "react-markdown";
 import { MessageSquare, Activity, Bookmark, Terminal } from "lucide-react";
 import type { ChatMessage } from "../types";
@@ -28,6 +28,15 @@ export default function ChatTab({
   const [shellLoading, setShellLoading] = useState(false);
   const [pendingShell, setPendingShell] = useState<{ command: string; msgIdx: number } | null>(null);
   const [isAdminMode, setIsAdminMode] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const scrollToBottom = () => {
+    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  useEffect(() => {
+    scrollToBottom();
+  }, [chatMessages, chatLoading]);
 
   useEffect(() => {
     if (!isAdminMode || chatMessages.length === 0 || chatLoading) return;
@@ -69,6 +78,17 @@ export default function ChatTab({
         sources: res.data.sources
       };
       setChatMessages((prev) => [...prev, assistantMsg]);
+
+      // Tự động lưu Q&A vào Ký ức (SQLite + Vector LanceDB) để cải thiện câu trả lời cho lần sau
+      try {
+        await axios.post(`${API_BASE}/search/memorize`, {
+          key: userMsg.content,
+          value: res.data.answer,
+          type: "qa_history"
+        });
+      } catch (memErr) {
+        console.error("Lỗi tự động lưu ký ức QA:", memErr);
+      }
     } catch (err: any) {
       setChatMessages((prev) => [
         ...prev,
@@ -301,6 +321,7 @@ export default function ChatTab({
             </div>
           </div>
         )}
+        <div ref={messagesEndRef} />
       </div>
 
       <div className="chat-input-area">
