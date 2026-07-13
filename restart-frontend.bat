@@ -16,4 +16,5 @@ powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://localhost:2406/' 
 if errorlevel 1 goto wait
 
 echo [OK] Frontend restarted at http://localhost:2406
-timeout /t 3 /nobreak >nul
+echo DISPLAYS WILL BE DOWN AFTER 30sec.
+timeout /t 30 /nobreak >nul

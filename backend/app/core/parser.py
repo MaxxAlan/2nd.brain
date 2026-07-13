@@ -1,14 +1,22 @@
 import os
 import re
 import ast
+import struct
 from pathlib import Path
 from typing import Dict, Any, List, Set
 from markitdown import MarkItDown
 from pylatexenc.latex2text import LatexNodes2Text
 
-_md_converter = MarkItDown()
+# Initialize MarkItDown with OCR plugin support
+try:
+    _md_converter = MarkItDown(enable_plugins=True)
+except TypeError:
+    # Older version fallback — no plugin kwarg
+    _md_converter = MarkItDown()
 _latex2text = LatexNodes2Text()
 _MARKITDOWN_EXTS = {".pdf", ".docx", ".pptx", ".xlsx", ".html", ".htm", ".epub", ".csv", ".xml"}
+_LEGACY_OFFICE_EXTS = {".doc", ".ppt", ".xls"}
+_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tiff", ".tif"}
 _LATEX_EXTS = {".tex", ".sty", ".cls", ".bib", ".bbl"}
 _VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".wmv", ".m4v"}
 _NOTEBOOK_EXTS = {".ipynb"}
@@ -36,6 +44,10 @@ class DocumentParser:
             if ext in _VIDEO_EXTS:
                 result["text"], video_meta = DocumentParser._parse_video(file_path)
                 result["metadata"].update(video_meta)
+
+            elif ext in _IMAGE_EXTS:
+                result["text"], img_meta = DocumentParser._parse_image(file_path)
+                result["metadata"].update(img_meta)
                 
             elif ext in [".txt", ".md", ".json", ".csv", ".html", ".xml", ".yaml", ".yml", ".ini", ".conf"]:
                 result["text"] = DocumentParser._parse_text(file_path)
@@ -47,6 +59,9 @@ class DocumentParser:
                     
             elif ext in _MARKITDOWN_EXTS:
                 result["text"] = DocumentParser._parse_markitdown(file_path)
+
+            elif ext in _LEGACY_OFFICE_EXTS:
+                result["text"] = DocumentParser._parse_legacy_office(file_path)
                 
             elif ext in _LATEX_EXTS:
                 result["text"] = DocumentParser._parse_latex(file_path)
@@ -142,7 +157,210 @@ class DocumentParser:
     @staticmethod
     def _parse_markitdown(file_path: Path) -> str:
         result = _md_converter.convert_local(str(file_path))
-        return result.text_content
+        text = result.text_content
+        # If text is too short for a multi-page PDF, likely scanned — try OCR
+        if file_path.suffix.lower() == ".pdf" and len(text.strip()) < 100:
+            ocr_text = DocumentParser._parse_pdf_ocr(file_path)
+            if ocr_text and len(ocr_text) > len(text.strip()):
+                return ocr_text
+        return text
+
+    @staticmethod
+    def _parse_pdf_ocr(file_path: Path, max_pages: int = 20) -> str:
+        """OCR scanned PDF: render pages to images, use moondream vision model."""
+        try:
+            import fitz  # pymupdf
+            import base64
+            import httpx
+            from app.config import settings
+
+            doc = fitz.open(str(file_path))
+            if doc.page_count == 0:
+                return ""
+
+            # Find vision model
+            vision_model = None
+            try:
+                with httpx.Client(timeout=2.0) as client:
+                    resp = client.get(f"{settings.OLLAMA_HOST}/api/tags")
+                    if resp.status_code == 200:
+                        models = [m["name"] for m in resp.json().get("models", [])]
+                        for m in models:
+                            if any(v in m.lower() for v in ("moondream", "llava", "bakllava", "minicpm-v")):
+                                vision_model = m
+                                break
+            except Exception:
+                return ""
+
+            if not vision_model:
+                return ""
+
+            pages_to_scan = min(doc.page_count, max_pages)
+            ocr_parts = [f"# PDF OCR: {file_path.name} ({doc.page_count} pages)\n"]
+
+            for page_num in range(pages_to_scan):
+                page = doc[page_num]
+                # Render page to image (2x for better OCR quality)
+                pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
+                img_bytes = pix.tobytes("png")
+                img_b64 = base64.b64encode(img_bytes).decode("utf-8")
+
+                try:
+                    with httpx.Client(timeout=30.0) as client:
+                        resp = client.post(
+                            f"{settings.OLLAMA_HOST}/api/generate",
+                            json={
+                                "model": vision_model,
+                                "prompt": "Extract ALL text from this image exactly as written. Preserve structure, bullet points, and formatting. Output ONLY the extracted text, no commentary.",
+                                "images": [img_b64],
+                                "stream": False,
+                            },
+                        )
+                        if resp.status_code == 200:
+                            page_text = resp.json().get("response", "").strip()
+                            if page_text:
+                                ocr_parts.append(f"\n## Page {page_num + 1}\n\n{page_text}")
+                except Exception:
+                    continue
+
+            doc.close()
+            return "\n".join(ocr_parts) if len(ocr_parts) > 1 else ""
+        except Exception as e:
+            print(f"[OCR] PDF OCR error: {e}")
+            return ""
+
+    @staticmethod
+    def _parse_image(file_path: Path) -> tuple:
+        """Parse image: extract EXIF metadata + optional Ollama Vision description."""
+        from PIL import Image
+        from PIL.ExifTags import TAGS
+        meta = {"type": "image"}
+        text_parts = [f"# Image: {file_path.name}\n"]
+
+        # 1. EXIF metadata extraction
+        try:
+            img = Image.open(file_path)
+            meta["width"] = img.width
+            meta["height"] = img.height
+            meta["format"] = img.format or file_path.suffix.upper()
+            meta["mode"] = img.mode
+
+            exif_data = img._getexif()
+            if exif_data:
+                exif_lines = []
+                for tag_id, value in exif_data.items():
+                    tag_name = TAGS.get(tag_id, tag_id)
+                    if isinstance(value, bytes):
+                        continue  # Skip binary blobs
+                    if isinstance(value, str) and len(value) > 200:
+                        continue  # Skip very long strings
+                    exif_lines.append(f"- {tag_name}: {value}")
+                if exif_lines:
+                    text_parts.append("## EXIF Metadata\n" + "\n".join(exif_lines[:30]))
+            img.close()
+        except Exception:
+            pass
+
+        # 2. Ollama Vision description (optional — graceful fallback)
+        try:
+            import httpx
+            import base64
+            from app.config import settings
+            # Check if Ollama is online and has a vision model
+            with httpx.Client(timeout=2.0) as client:
+                tags_resp = client.get(f"{settings.OLLAMA_HOST}/api/tags")
+                if tags_resp.status_code == 200:
+                    models = [m["name"] for m in tags_resp.json().get("models", [])]
+                    vision_model = None
+                    for m in models:
+                        if any(v in m.lower() for v in ("llava", "bakllava", "moondream", "minicpm-v")):
+                            vision_model = m
+                            break
+                    if vision_model:
+                        img_bytes = file_path.read_bytes()
+                        img_b64 = base64.b64encode(img_bytes).decode("utf-8")
+                        resp = client.post(
+                            f"{settings.OLLAMA_HOST}/api/generate",
+                            json={
+                                "model": vision_model,
+                                "prompt": "Describe this image in detail. Include text visible in the image, objects, colors, layout, and context.",
+                                "images": [img_b64],
+                                "stream": False,
+                            },
+                            timeout=60.0,
+                        )
+                        if resp.status_code == 200:
+                            description = resp.json().get("response", "").strip()
+                            if description:
+                                text_parts.append(f"\n## AI Description\n{description}")
+        except Exception:
+            pass  # Vision is optional — EXIF alone is enough for indexing
+
+        return "\n\n".join(text_parts), meta
+
+    @staticmethod
+    def _parse_legacy_office(file_path: Path) -> str:
+        """Parse legacy .doc/.ppt/.xls files with best-effort fallback chain."""
+        ext = file_path.suffix.lower()
+
+        # Strategy 1: Try MarkItDown (latest versions may handle some legacy formats)
+        try:
+            result = _md_converter.convert_local(str(file_path))
+            if result.text_content and len(result.text_content.strip()) > 20:
+                return result.text_content
+        except Exception:
+            pass
+
+        # Strategy 2: For .doc files, try olefile-based raw text extraction
+        if ext == ".doc":
+            try:
+                import olefile
+                ole = olefile.OleFileIO(str(file_path))
+                if ole.exists("WordDocument"):
+                    # Extract raw text from the Word Document stream
+                    stream = ole.openstream("WordDocument")
+                    data = stream.read()
+                    # Extract ASCII text portions
+                    text_chars = []
+                    for byte in data:
+                        if 32 <= byte <= 126 or byte in (10, 13, 9):
+                            text_chars.append(chr(byte))
+                        elif text_chars and text_chars[-1] != ' ':
+                            text_chars.append(' ')
+                    raw_text = ''.join(text_chars)
+                    # Clean up: collapse whitespace
+                    raw_text = re.sub(r'\s+', ' ', raw_text).strip()
+                    if len(raw_text) > 50:
+                        ole.close()
+                        return f"# {file_path.name}\n\n{raw_text}"
+                ole.close()
+            except Exception:
+                pass
+
+        # Strategy 3: Raw binary text extraction (last resort)
+        try:
+            with open(file_path, "rb") as f:
+                raw = f.read()
+            # Extract printable ASCII/UTF sequences
+            text_chunks = []
+            current = []
+            for byte in raw:
+                if 32 <= byte <= 126 or byte in (10, 13, 9):
+                    current.append(chr(byte))
+                else:
+                    if len(current) >= 4:  # Only keep sequences of 4+ chars
+                        text_chunks.append(''.join(current))
+                    current = []
+            if len(current) >= 4:
+                text_chunks.append(''.join(current))
+            extracted = ' '.join(text_chunks)
+            extracted = re.sub(r'\s+', ' ', extracted).strip()
+            if len(extracted) > 50:
+                return f"# {file_path.name} (raw extraction)\n\n{extracted}"
+        except Exception:
+            pass
+
+        return f"[Could not parse legacy file: {file_path.name}]"
 
     @staticmethod
     def _parse_latex(file_path: Path) -> str:
@@ -164,32 +382,88 @@ class DocumentParser:
             except Exception:
                 return latex_str
 
-        # --- STEP 1: Protect verbatim/lstlisting environments (keep as-is) ---
+        # --- STEP 1: Protect ALL non-math environments first ---
         protected = {}
-        def _protect_env(m):
-            key = f"__PROTECTED_{len(protected)}__"
+        def _protect(m):
+            key = f"__P{len(protected)}__"
             protected[key] = m.group(0)
             return key
 
         # Verbatim / code blocks — preserve exactly
         cleaned = re.sub(
-            r'\\begin\{(lstlisting|verbatim|lstlistinglisting)\}.*?\\end\{\1\}',
-            _protect_env, cleaned, flags=re.DOTALL
+            r'\\begin\{(lstlisting|verbatim|lstlistinglisting|minted|algorithm)\}.*?\\end\{\1\}',
+            _protect, cleaned, flags=re.DOTALL
+        )
+
+        # Table environments — preserve content as text, strip tags
+        def _protect_table(m):
+            inner = m.group(0)
+            # Extract caption if present
+            caption_match = re.search(r'\\caption\{(.+?)\}', inner)
+            caption = caption_match.group(1) if caption_match else ""
+            # Remove begin/end tags
+            inner = re.sub(r'\\begin\{(?:table|table\*|longtable)\}(\[.*?\])?', '', inner)
+            inner = re.sub(r'\\end\{(?:table|table\*|longtable)\}', '', inner)
+            # Remove caption from inner (it's already extracted)
+            inner = re.sub(r'\\caption\{.+?\}', '', inner)
+            # Strip tabular formatting but keep cell text
+            inner = re.sub(r'\\begin\{tabular\}(\[.*?\])?\{[^}]*\}', '', inner)
+            inner = re.sub(r'\\end\{tabular\}', '', inner)
+            inner = re.sub(r'\\begin\{tabularx\}(\[.*?\])?\{[^}]*\}\{[^}]*\}', '', inner)
+            inner = re.sub(r'\\end\{tabularx\}', '', inner)
+            inner = re.sub(r'\\hline|\\cline\{[^}]*\}|\\toprule|\\midrule|\\bottomrule', '', inner)
+            inner = re.sub(r'&', ' | ', inner)
+            inner = re.sub(r'\\\\', '\n', inner)
+            inner = re.sub(r'\\centering', '', inner)
+            inner = re.sub(r'\\includegraphics(\[.*?\])?\{[^}]*\}', '', inner)
+            # Clean up whitespace
+            inner = re.sub(r'\n\s*\n', '\n', inner).strip()
+            if caption:
+                return f"\n> **Table:** {caption}\n{inner}\n"
+            return f"\n{inner}\n" if inner else ""
+
+        cleaned = re.sub(
+            r'\\begin\{(table|table\*|longtable)\}.*?\\end\{\1\}',
+            _protect_table, cleaned, flags=re.DOTALL
+        )
+
+        # Figure environments — extract caption, strip rest
+        def _protect_figure(m):
+            inner = m.group(2) if m.group(2) else ""
+            caption = re.search(r'\\caption\{(.+?)\}', inner)
+            return f"\n> {caption.group(1)}\n" if caption else ""
+
+        cleaned = re.sub(
+            r'\\begin\{(figure|figure\*)\}(\[.*?\])?(.*?)\\end\{\1\}',
+            _protect_figure, cleaned, flags=re.DOTALL
+        )
+
+        # Quote/verse — preserve as block text
+        cleaned = re.sub(
+            r'\\begin\{(quote|verse)\}(.*?)\\end\{\1\}',
+            lambda m: f"\n> {m.group(2).strip()}\n", cleaned, flags=re.DOTALL
         )
 
         # --- STEP 2: Convert MATH environments to Unicode ---
-        # These are the real math environments
-        MATH_ENVS = r'(equation|align|gather|multline|eqnarray|flalign|alignat|split|math|displaymath|matrix|pmatrix|bmatrix|vmatrix|cases|dcases|rcases|drcases|array)'
+        MATH_ENVS_LIST = ['equation', 'align', 'gather', 'multline', 'eqnarray', 'flalign', 'alignat', 'split', 'math', 'displaymath', 'matrix', 'pmatrix', 'bmatrix', 'vmatrix', 'cases', 'dcases', 'rcases', 'drcases', 'array']
+        env_names = '|'.join(MATH_ENVS_LIST)
         math_env_pattern = re.compile(
-            r'\\begin\{' + MATH_ENVS + r'\}(.*?)\\end\{' + MATH_ENVS + r'\}',
+            r'\\begin\{(' + env_names + r')\*?\}(.*?)\\end\{\1\*?\}',
             re.DOTALL
         )
 
-        def _convert_math_env(m):
-            content = m.group(1) if m.group(1) else m.group(3) if m.group(3) else m.group(0)
-            return _convert_math(content)
+        def _replace_math_envs(text):
+            result = []
+            last_end = 0
+            for m in math_env_pattern.finditer(text):
+                result.append(text[last_end:m.start()])
+                content = m.group(2) if m.group(2) else ""
+                result.append(_convert_math(content))
+                last_end = m.end()
+            result.append(text[last_end:])
+            return ''.join(result)
 
-        cleaned = math_env_pattern.sub(_convert_math_env, cleaned)
+        cleaned = _replace_math_envs(cleaned)
 
         # --- STEP 3: Convert display math \[ ... \] and $$ ... $$ ---
         cleaned = re.sub(r'\\\[(.+?)\\\]', lambda m: _convert_math(m.group(1)), cleaned, flags=re.DOTALL)
@@ -199,41 +473,14 @@ class DocumentParser:
         cleaned = re.sub(r'\\\((.+?)\\\)', lambda m: _convert_math(m.group(1)), cleaned)
         cleaned = re.sub(r'(?<!\$)\$(?!\$)(.+?)(?<!\$)\$(?!\$)', lambda m: _convert_math(m.group(1)), cleaned)
 
-        # --- STEP 5: Convert specific math commands (NOT all commands) ---
-        # Only convert commands that are clearly math-related
-        MATH_COMMANDS = r'(frac|dfrac|tfrac|sqrt|sum|prod|int|iint|iiint|oint|limit|infty|partial|nabla|alpha|beta|gamma|delta|epsilon|theta|lambda|mu|sigma|omega|phi|psi|chi|rho|tau|pi|eta|nu|kappa|zeta|xi|Delta|Gamma|Theta|Lambda|Sigma|Omega|Phi|Psi|forall|exists|neg|land|lor|implies|iff|leq|geq|neq|approx|equiv|sim|simeq|cong|propto|perp|parallel|subset|supset|in|notin|cup|cap|cdot|times|div|pm|mp|oplus|otimes|angle|degree|circ|star|dagger|ddagger|le|ge|ll|gg|prec|succ|preceq|succeq|ll|gg)'
-        cleaned = re.sub(
-            r'\\' + MATH_COMMANDS + r'(\{[^}]*\})*',
-            lambda m: _convert_math(m.group(0)),
-            cleaned
-        )
-
-        # --- STEP 6: Handle structured environments (NOT math) ---
-        # Tables
-        cleaned = re.sub(r'\\begin\{table\}(\[.*?\])?', '', cleaned)
-        cleaned = re.sub(r'\\end\{table\}', '', cleaned)
-        cleaned = re.sub(r'\\begin\{tabular\}(\[.*?\])?\{[^}]*\}', '', cleaned)
-        cleaned = re.sub(r'\\end\{tabular\}', '', cleaned)
-        cleaned = re.sub(r'\\begin\{tabularx\}(\[.*?\])?\{[^}]*\}\{[^}]*\}', '', cleaned)
-        cleaned = re.sub(r'\\end\{tabularx\}', '', cleaned)
-
-        # Figures
-        cleaned = re.sub(r'\\begin\{figure\}(\[.*?\])?', '', cleaned)
-        cleaned = re.sub(r'\\end\{figure\}', '', cleaned)
-        cleaned = re.sub(r'\\begin\{figure\*\}(\[.*?\])?', '', cleaned)
-        cleaned = re.sub(r'\\end\{figure\*\}', '', cleaned)
-
-        # Captions — preserve the text
-        cleaned = re.sub(r'\\caption\{(.+?)\}', r'\n> \1\n', cleaned)
-
-        # --- STEP 7: Convert sectioning to markdown ---
+        # --- STEP 5: Convert sectioning to markdown ---
         cleaned = re.sub(r'\\chapter\{(.+?)\}', r'\n## \1\n', cleaned)
         cleaned = re.sub(r'\\section\{(.+?)\}', r'\n## \1\n', cleaned)
         cleaned = re.sub(r'\\subsection\{(.+?)\}', r'\n### \1\n', cleaned)
         cleaned = re.sub(r'\\subsubsection\{(.+?)\}', r'\n#### \1\n', cleaned)
         cleaned = re.sub(r'\\paragraph\{(.+?)\}', r'\n##### \1\n', cleaned)
 
-        # --- STEP 8: Convert list environments ---
+        # --- STEP 6: Convert list environments ---
         cleaned = re.sub(r'\\begin\{itemize\}', '', cleaned)
         cleaned = re.sub(r'\\end\{itemize\}', '', cleaned)
         cleaned = re.sub(r'\\begin\{enumerate\}', '', cleaned)
@@ -242,14 +489,16 @@ class DocumentParser:
         cleaned = re.sub(r'\\end\{description\}', '', cleaned)
         cleaned = re.sub(r'\\item\s*', '- ', cleaned)
 
-        # --- STEP 9: Convert text formatting ---
+        # --- STEP 7: Convert text formatting ---
         cleaned = re.sub(r'\\textbf\{(.+?)\}', r'**\1**', cleaned)
         cleaned = re.sub(r'\\textit\{(.+?)\}', r'*\1*', cleaned)
         cleaned = re.sub(r'\\emph\{(.+?)\}', r'*\1*', cleaned)
         cleaned = re.sub(r'\\texttt\{(.+?)\}', r'`\1`', cleaned)
         cleaned = re.sub(r'\\text\{(.+?)\}', r'\1', cleaned)
 
-        # --- STEP 10: Convert references ---
+        # --- STEP 8: Captions already handled by table/figure protection ---
+
+        # --- STEP 9: Convert references ---
         cleaned = re.sub(r'\\label\{(.+?)\}', r'[\1]', cleaned)
         cleaned = re.sub(r'\\ref\{(.+?)\}', r'[\1]', cleaned)
         cleaned = re.sub(r'\\eqref\{(.+?)\}', r'[\1]', cleaned)
@@ -257,15 +506,15 @@ class DocumentParser:
         cleaned = re.sub(r'\\input\{(.+?)\}', r'[include: \1]', cleaned)
         cleaned = re.sub(r'\\include\{(.+?)\}', r'[include: \1]', cleaned)
 
-        # --- STEP 11: Convert URLs ---
+        # --- STEP 10: Convert URLs ---
         cleaned = re.sub(r'\\url\{(.+?)\}', r'\1', cleaned)
         cleaned = re.sub(r'\\href\{(.+?)\}\{(.+?)\}', r'[\2](\1)', cleaned)
 
-        # --- STEP 12: Strip remaining unknown commands but keep their argument text ---
-        # Be conservative: only strip simple \command{arg} patterns, NOT complex ones
+        # --- STEP 11: Strip structural commands (NOT math commands) ---
+        cleaned = re.sub(r'\\(?:centering|hfill|vfill|newline|\\\\|bigskip|medskip|smallskip|hline|noindent|maketitle|tableofcontents|clearpage|newpage|pagebreak)', '', cleaned)
+
+        # Strip unknown \command{arg} patterns — keep argument text
         cleaned = re.sub(r'\\[a-zA-Z]+\*?\{([^}]*)\}', r'\1', cleaned)
-        # Strip standalone commands without arguments (e.g., \centering, \hfill, \\)
-        cleaned = re.sub(r'\\(?:centering|hfill|vfill|newline|\\\\|bigskip|medskip|smallskip|hline|cline\{[^}]*\}|noindent|maketitle|tableofcontents)', '', cleaned)
 
         # Restore protected environments
         for key, value in protected.items():

@@ -299,6 +299,9 @@ start.vbs (daily) / run.bat (first time) / index-all.bat (re-index)
     │
     ├── Backend (FastAPI :8000)
     │   ├── SQLite (WAL mode) + FTS5
+    │   │   ├── connection.py (Thread-local connection helper)
+    │   │   ├── repos/ (Specialized repository modules: file, graph, memory, settings)
+    │   │   └── sqlite.py (Facade pattern wrapper class)
     │   ├── LanceDB (vector embeddings)
     │   ├── Watchdog (file watcher real-time)
     │   ├── 3-Tier Indexing Pipeline
@@ -312,7 +315,7 @@ start.vbs (daily) / run.bat (first time) / index-all.bat (re-index)
     │   └── Drive Discovery (auto-scan all drives)
     │
     ├── Frontend (React + Vite :2406)
-    │   └── 8 tabs: Dashboard, Chat, Files, Graph, Timeline, Decision, Settings, Logs
+    │   └── 8 tabs: Dashboard (with AI Insights), Chat, Files, Graph, Timeline, Decision, Settings, Logs
     │
     └── AI Tools (opencode + plugins)
         ├── ponytail (YAGNI — code tối giản)
@@ -398,7 +401,16 @@ Tài liệu này đặc tả chi tiết kiến trúc hệ thống, cấu trúc d
 
 Hệ thống sử dụng cơ chế lưu trữ kép (Dual-Storage Engine) kết hợp **SQLite** (Cơ sở dữ liệu quan hệ + FTS5) và **LanceDB** (Cơ sở dữ liệu Vector lưu trữ dạng tệp nhị phân cục bộ) để tối ưu hóa hiệu năng truy vấn thông tin phi cấu trúc.
 
+Tầng Database Access được tách biệt thành các Repository Modules chuyên dụng:
+* **`app/db/connection.py`**: Quản lý Thread-local connection SQLite (tránh lỗi circular imports).
+* **`app/db/repos/file_repo.py`**: Quản lý metadata của files và chunks, thực hiện FTS Search.
+* **`app/db/repos/graph_repo.py`**: Quản lý liên kết thực thể (Nodes/Edges) trên Knowledge Graph.
+* **`app/db/repos/memory_repo.py`**: Quản lý memories (AI experiences, decisions, preferences).
+* **`app/db/repos/settings_repo.py`**: Quản lý settings cấu hình và monitored paths.
+* **`app/db/sqlite.py`**: Class Facade `SQLiteDB` bọc ngoài phục vụ các module cũ để đảm bảo backward compatibility.
+
 #### A. Cấu trúc SQLite Schema (`data/db.sqlite`)
+
 
 * **`settings`**: Lưu cấu hình hệ thống dạng Key-Value cặp.
   ```sql
@@ -620,7 +632,23 @@ Do hệ thống hoạt động hoàn toàn cục bộ trên máy trạm của nh
 
 ---
 
-### 5. Hướng dẫn Khắc phục Sự cố dành cho Kỹ sư (Developer FAQ & Debugging)
+### 5. Bộ Điều Phối & Vòng Lặp Suy Luận Tự Trị (Intelligence Spec)
+
+#### A. KnowledgeService (Central Orchestrator)
+Hệ thống sử dụng bộ điều phối trung tâm (`app/services/knowledge_service.py`) để kết hợp các luồng dữ liệu độc lập:
+* **Query Flow**: Kết hợp FTS Search, Vector Search, Neuron Network (Spread Activation), cùng việc tìm kiếm ngữ nghĩa Memories và Decision Logs để cung cấp context tối ưu nhất cho LLM.
+* **Concept Matching**: Fuzzy match các concept nodes trong câu hỏi của người dùng để bổ sung các file liên quan.
+* **Feedback integration**: Khi người dùng click chọn tài liệu, hệ thống tự động tăng trọng số kết nối (`weight`) của tài liệu đó với các Concept nodes liên quan trên đồ thị.
+
+#### B. Autonomous Reasoning Engine
+Background Reasoning Loop (`app/core/reasoning_engine.py`) chạy ngầm tự động mỗi 6 giờ hoặc qua API:
+1. **Observe**: Tìm kiếm các concept clusters dựa trên tần suất co-occurrences.
+2. **Connect**: Phát hiện các files cùng thảo luận chủ đề nhưng chưa có liên kết trực tiếp để gợi ý "Missing links".
+3. **Synthesize & Propose**: LLM tổng hợp các liên kết này và tạo ra các **AI Insights** lưu vào database (loại `insight`) hiển thị trực tiếp lên Dashboard để người dùng duyệt (Approve/Dismiss).
+
+---
+
+### 6. Hướng dẫn Khắc phục Sự cố dành cho Kỹ sư (Developer FAQ & Debugging)
 
 #### Làm sao để biết Ollama có phản hồi chậm hay không?
 Hãy kiểm tra thời gian thực thi bằng curl trực tiếp cổng nội bộ của Ollama:

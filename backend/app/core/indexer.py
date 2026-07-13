@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 import time
 from pathlib import Path
@@ -38,7 +39,9 @@ MAX_EMBED_CHUNKS = 50  # Cap embedding per file — prevents huge JSON/schema fi
 
 async def tier2_embedding(file_id: int, text: str) -> int:
     """Tier 2: Chunk + embed. Uses nomic-embed (fast)."""
-    chunks = Chunker.chunk_text(text)
+    chunk_size = int(SQLiteDB.get_setting("chunk_size", "1000"))
+    overlap = int(SQLiteDB.get_setting("chunk_overlap", "100"))
+    chunks = Chunker.chunk_text(text, chunk_size=chunk_size, overlap=overlap)
     if not chunks:
         return 0
 
@@ -77,6 +80,26 @@ async def tier2_embedding(file_id: int, text: str) -> int:
 async def tier3_summary(text: str, filename: str) -> Dict[str, Any]:
     """Tier 3: AI summary. Only for valuable files. Uses LLM."""
     return await LLMService.analyze_document(text, filename)
+
+
+async def auto_link_similar(file_id: int, file_node_id: str):
+    """After T2 embedding, auto-create related_to edges to similar files."""
+    try:
+        similar = VectorDB.find_similar_files(
+            file_id,
+            limit=settings.SEMANTIC_LINK_MAX,
+            min_score=settings.SEMANTIC_LINK_THRESHOLD,
+        )
+        for s in similar:
+            related_path = SQLiteDB.get_file_by_id(s["file_id"])
+            if not related_path:
+                continue
+            related_node = f"file:{related_path['path']}"
+            SQLiteDB.add_edge(file_node_id, related_node, "related_to", weight=round(s["score"], 3))
+        if similar:
+            print(f"[LINK] {len(similar)} semantic links created")
+    except Exception as e:
+        print(f"[LINK] Error: {e}")
 
 
 async def index_file_3tier(file_path: Path) -> Dict[str, Any]:
@@ -245,6 +268,14 @@ async def _do_index(file_path: Path, posix_path: str, filename: str, start: floa
             SQLiteDB.add_node(kw_id, "keyword", k, weight=weight)
             SQLiteDB.add_edge(file_node_id, kw_id, "has_keyword", weight=weight)
 
+    # Concept extraction (async, non-blocking)
+    if ollama_online and full_text.strip():
+        try:
+            from app.core.concept_extractor import extract_and_save_concepts
+            await extract_and_save_concepts(file_id, file_node_id, full_text, filename)
+        except Exception as e:
+            print(f"[CONCEPT] Error: {e}")
+
     # Cross-file linking: files sharing tags get "related_to" edges
     if shared_tag_ids:
         from app.db.sqlite import get_db_connection
@@ -265,6 +296,8 @@ async def _do_index(file_path: Path, posix_path: str, filename: str, start: floa
     if ollama_online and full_text.strip():
         print(f"[T2] Embedding: {filename}")
         chunk_count = await tier2_embedding(file_id, full_text)
+        # Auto-link to semantically similar files
+        await auto_link_similar(file_id, file_node_id)
     elif full_text.strip():
         # Still save chunks for keyword search (FTS), just skip vector embedding
         chunks = Chunker.chunk_text(full_text)
@@ -337,10 +370,11 @@ async def index_all(paths: list[str] = None):
     indexing_state.started_at = time.time()
 
     try:
-        from app.core.watcher import should_ignore, EXCLUDE_DIRS, VIDEO_EXTS, DOCUMENT_EXTS
+        from app.core.watcher import should_ignore, EXCLUDE_DIRS, VIDEO_EXTS, DOCUMENT_EXTS, IMAGE_EXTS
         MAX_FILE_SIZE = 5 * 1024 * 1024
         MAX_DOC_SIZE = 50 * 1024 * 1024
         MAX_VIDEO_SIZE = 80 * 1024 * 1024 * 1024
+        MAX_IMAGE_SIZE = 20 * 1024 * 1024
 
         # Collect all files
         all_files = []
@@ -359,6 +393,8 @@ async def index_all(paths: list[str] = None):
                                 max_size = MAX_VIDEO_SIZE
                             elif ext in DOCUMENT_EXTS:
                                 max_size = MAX_DOC_SIZE
+                            elif ext in IMAGE_EXTS:
+                                max_size = MAX_IMAGE_SIZE
                             else:
                                 max_size = MAX_FILE_SIZE
                             if fp.stat().st_size <= max_size:

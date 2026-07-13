@@ -1,5 +1,6 @@
-import { RefreshCw, AlertTriangle } from "lucide-react";
-import type { StatItem, MemoryItem } from "../types";
+import { useState, useEffect } from "react";
+import { RefreshCw, AlertTriangle, Lightbulb, X, Play } from "lucide-react";
+import type { StatItem, MemoryItem, InsightItem } from "../types";
 import { API_BASE } from "../types";
 import axios from "axios";
 
@@ -11,6 +12,39 @@ interface DashboardTabProps {
 
 export default function DashboardTab({ stats, memoriesList, onRefresh }: DashboardTabProps) {
   const errorAlerts = memoriesList.filter((m) => m.type === "error_alert");
+  const [insights, setInsights] = useState<InsightItem[]>([]);
+
+  const fetchInsights = async () => {
+    try {
+      const res = await axios.get(`${API_BASE}/insights`);
+      setInsights(res.data);
+    } catch (e) {
+      console.error("Lỗi khi tải insights:", e);
+    }
+  };
+
+  useEffect(() => {
+    fetchInsights();
+  }, []);
+
+  const handleDismissInsight = async (id: number) => {
+    try {
+      await axios.post(`${API_BASE}/insights/dismiss`, { insight_id: id });
+      setInsights(insights.filter(i => i.id !== id));
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const handleTriggerReasoning = async () => {
+    try {
+      await axios.post(`${API_BASE}/insights/run-cycle`);
+      alert("Đã bắt đầu chu kỳ suy luận ngầm thành công!");
+      setTimeout(fetchInsights, 2000);
+    } catch (e) {
+      console.error(e);
+    }
+  };
 
   const handleTriggerScan = async () => {
     try {
@@ -57,6 +91,47 @@ export default function DashboardTab({ stats, memoriesList, onRefresh }: Dashboa
                   <strong>Giải pháp gợi ý:</strong>
                   <p style={{ marginTop: "4px" }}>{err.value}</p>
                 </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {insights.length > 0 && (
+        <div className="card fade-in" style={{ borderColor: "var(--color-amber)", backgroundColor: "rgba(245, 158, 11, 0.05)", boxShadow: "0 0 15px rgba(245, 158, 11, 0.1)" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
+            <h2 style={{ color: "#fcd34d", display: "flex", alignItems: "center", gap: "10px", margin: 0 }}>
+              <Lightbulb color="var(--color-amber)" /> AI Insights: Đề xuất tự động ({insights.length})
+            </h2>
+            <button className="btn btn-primary" onClick={handleTriggerReasoning} style={{ padding: "6px 12px", fontSize: "13px" }}>
+              <Play size={14} /> Chạy suy luận ngay
+            </button>
+          </div>
+          <p style={{ fontSize: "14px", color: "var(--text-secondary)", marginBottom: "16px" }}>
+            Hệ thống phát hiện ra những vấn đề và đề xuất cải tiến sau khi tự động tổng hợp thông tin:
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            {insights.map((insight) => (
+              <div key={insight.id} style={{ backgroundColor: "rgba(0, 0, 0, 0.3)", padding: "16px", borderRadius: "10px", borderLeft: "4px solid var(--color-amber)" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "8px" }}>
+                  <span className="graph-badge concept" style={{ backgroundColor: "rgba(245, 158, 11, 0.2)", color: "#fcd34d", border: "1px solid rgba(245, 158, 11, 0.3)" }}>
+                    {insight.category}
+                  </span>
+                  <button onClick={() => handleDismissInsight(insight.id)} className="btn" style={{ padding: "4px", backgroundColor: "transparent", border: "none" }} title="Bỏ qua / Đã hiểu">
+                    <X size={16} color="var(--text-secondary)" />
+                  </button>
+                </div>
+                <div style={{ fontSize: "14px", color: "var(--text-primary)", lineHeight: "1.5" }}>
+                  {insight.content}
+                </div>
+                {insight.related_files && insight.related_files.length > 0 && (
+                  <div style={{ marginTop: "12px", fontSize: "12px", color: "var(--text-secondary)" }}>
+                    <strong>Liên quan: </strong> 
+                    {insight.related_files.map(f => (
+                      <span key={f} style={{ marginRight: "8px", fontStyle: "italic" }}>{f}</span>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>

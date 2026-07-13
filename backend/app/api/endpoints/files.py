@@ -76,15 +76,32 @@ class SettingsModel(BaseModel):
     gemini_api_keys: Optional[str] = None  # comma-separated for rotation
     ollama_llm_model: Optional[str] = None
     ollama_embed_model: Optional[str] = None
+    chunk_size: Optional[int] = None
+    chunk_overlap: Optional[int] = None
+    rag_limit: Optional[int] = None
+    search_limit: Optional[int] = None
 
 @router.get("/settings")
 def get_settings():
     from app.config import settings as default_settings
+    
+    gemini_key = SQLiteDB.get_setting("gemini_api_key", "").strip() or default_settings.GEMINI_API_KEY
+    gemini_keys = SQLiteDB.get_setting("gemini_api_keys", "").strip()
+    if not gemini_keys:
+        gemini_keys = gemini_key
+
+    ollama_llm = SQLiteDB.get_setting("ollama_llm_model", "").strip() or default_settings.OLLAMA_LLM_MODEL
+    ollama_embed = SQLiteDB.get_setting("ollama_embed_model", "").strip() or default_settings.OLLAMA_EMBED_MODEL
+
     return {
-        "gemini_api_key": SQLiteDB.get_setting("gemini_api_key", default_settings.GEMINI_API_KEY),
-        "gemini_api_keys": SQLiteDB.get_setting("gemini_api_keys", ""),
-        "ollama_llm_model": SQLiteDB.get_setting("ollama_llm_model", default_settings.OLLAMA_LLM_MODEL),
-        "ollama_embed_model": SQLiteDB.get_setting("ollama_embed_model", default_settings.OLLAMA_EMBED_MODEL),
+        "gemini_api_key": gemini_key,
+        "gemini_api_keys": gemini_keys,
+        "ollama_llm_model": ollama_llm,
+        "ollama_embed_model": ollama_embed,
+        "chunk_size": int(SQLiteDB.get_setting("chunk_size", "1000")),
+        "chunk_overlap": int(SQLiteDB.get_setting("chunk_overlap", "100")),
+        "rag_limit": int(SQLiteDB.get_setting("rag_limit", "5")),
+        "search_limit": int(SQLiteDB.get_setting("search_limit", "10")),
     }
 
 @router.post("/settings")
@@ -97,4 +114,12 @@ def save_settings(payload: SettingsModel):
         SQLiteDB.set_setting("ollama_llm_model", payload.ollama_llm_model.strip())
     if payload.ollama_embed_model is not None:
         SQLiteDB.set_setting("ollama_embed_model", payload.ollama_embed_model.strip())
+    if payload.chunk_size is not None:
+        SQLiteDB.set_setting("chunk_size", str(payload.chunk_size))
+    if payload.chunk_overlap is not None:
+        SQLiteDB.set_setting("chunk_overlap", str(payload.chunk_overlap))
+    if payload.rag_limit is not None:
+        SQLiteDB.set_setting("rag_limit", str(payload.rag_limit))
+    if payload.search_limit is not None:
+        SQLiteDB.set_setting("search_limit", str(payload.search_limit))
     return {"status": "success", "message": "Settings saved successfully."}

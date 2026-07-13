@@ -1,4 +1,7 @@
-export const API_BASE = "http://127.0.0.1:8000/api";
+export const API_BASE = 
+  window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1"
+    ? (window.location.port === "2406" ? "http://127.0.0.1:8000/api" : "/api")
+    : "/api";
 
 export interface StatItem {
   files_count: number;
@@ -52,6 +55,15 @@ export interface MemoryItem {
   type: string;
   key: string;
   value: string;
+  timestamp: number;
+}
+
+export interface InsightItem {
+  id: number;
+  category: string;
+  content: string;
+  related_files: string[];
+  is_dismissed: boolean;
   timestamp: number;
 }
 

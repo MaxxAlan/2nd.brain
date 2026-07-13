@@ -1,18 +1,15 @@
 import { useState, useEffect, useCallback } from "react";
 import axios from "axios";
-import type { StatItem, FileItem, ChatMessage, GraphNode, GraphEdge, MemoryItem } from "./types";
+import type { StatItem, FileItem, ChatMessage, MemoryItem } from "./types";
 import { API_BASE } from "./types";
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
 import DashboardTab from "./components/DashboardTab";
 import ChatTab from "./components/ChatTab";
 import FilesTab from "./components/FilesTab";
-import GraphTab from "./components/GraphTab";
-import TimelineTab from "./components/TimelineTab";
-import DecisionTab from "./components/DecisionTab";
 import ThinkingTab from "./components/ThinkingTab";
 import SettingsTab from "./components/SettingsTab";
-import LogsTab from "./components/LogsTab";
+import ActivityTab from "./components/ActivityTab";
 
 type Tab = "dashboard" | "chat" | "files" | "graph" | "timeline" | "decision" | "settings" | "logs";
 
@@ -23,11 +20,19 @@ export default function App() {
   const [filesList, setFilesList] = useState<FileItem[]>([]);
   const [timelineFiles, setTimelineFiles] = useState<any[]>([]);
   const [memoriesList, setMemoriesList] = useState<MemoryItem[]>([]);
-  const [graphData, setGraphData] = useState<{ nodes: GraphNode[]; edges: GraphEdge[] }>({ nodes: [], edges: [] });
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
   const [useCloud, setUseCloud] = useState(false);
-  const [appSettings, setAppSettings] = useState({ gemini_api_key: "", ollama_llm_model: "", ollama_embed_model: "" });
+  const [appSettings, setAppSettings] = useState({
+    gemini_api_key: "",
+    gemini_api_keys: "",
+    ollama_llm_model: "",
+    ollama_embed_model: "",
+    chunk_size: 1000,
+    chunk_overlap: 100,
+    rag_limit: 5,
+    search_limit: 10
+  });
 
   const fetchData = useCallback(async () => {
     try {
@@ -37,7 +42,7 @@ export default function App() {
         axios.get(`${API_BASE}/files/list`),
         axios.get(`${API_BASE}/files/settings`),
         axios.get(`${API_BASE}/stats/timeline`),
-        axios.get(`${API_BASE}/search/memories`)
+        axios.get(`${API_BASE}/memory`)
       ]);
       setStats(statsRes.data);
       setMonitoredPaths(pathsRes.data);
@@ -51,14 +56,6 @@ export default function App() {
   }, []);
 
   useEffect(() => { fetchData(); }, [fetchData]);
-
-  useEffect(() => {
-    if (activeTab === "graph") {
-      axios.get(`${API_BASE}/stats/graph`)
-        .then((res) => setGraphData(res.data))
-        .catch((err) => console.error("Error loading knowledge graph:", err));
-    }
-  }, [activeTab]);
 
   const renderTab = () => {
     switch (activeTab) {
@@ -84,10 +81,6 @@ export default function App() {
             onRefresh={fetchData}
           />
         );
-      case "graph":
-        return <GraphTab graphData={graphData} />;
-      case "timeline":
-        return <TimelineTab timelineFiles={timelineFiles} />;
       case "decision":
         return <ThinkingTab memoriesList={memoriesList} onRefresh={fetchData} />;
       case "settings":
@@ -100,7 +93,7 @@ export default function App() {
           />
         );
       case "logs":
-        return <LogsTab />;
+        return <ActivityTab timelineFiles={timelineFiles} />;
     }
   };
 

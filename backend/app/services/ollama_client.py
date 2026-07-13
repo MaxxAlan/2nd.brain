@@ -11,7 +11,9 @@ _gemini_model = "gemini-3.1-flash-lite"
 
 def _get_gemini_keys() -> List[str]:
     """Get all Gemini API keys (comma-separated in DB or .env)."""
-    raw = SQLiteDB.get_setting("gemini_api_keys", "") or SQLiteDB.get_setting("gemini_api_key", settings.GEMINI_API_KEY)
+    raw_keys = SQLiteDB.get_setting("gemini_api_keys", "").strip()
+    raw_key = SQLiteDB.get_setting("gemini_api_key", "").strip()
+    raw = raw_keys or raw_key or settings.GEMINI_API_KEY
     if not raw:
         return []
     # Support comma-separated or newline-separated keys
@@ -69,7 +71,7 @@ class LLMService:
         Fetches text embedding from local Ollama service with retry.
         Returns a list of floats (vector) or None on failure.
         """
-        embed_model = SQLiteDB.get_setting("ollama_embed_model", settings.OLLAMA_EMBED_MODEL)
+        embed_model = SQLiteDB.get_setting("ollama_embed_model", "").strip() or settings.OLLAMA_EMBED_MODEL
         url = f"{settings.OLLAMA_HOST}/api/embeddings"
         payload = {
             "model": embed_model,
@@ -119,7 +121,7 @@ class LLMService:
                 print("Gemini: No API keys configured.")
 
         # 2. Local LLM (Ollama) - uses router-selected model
-        llm_model = model_override or SQLiteDB.get_setting("ollama_llm_model", settings.OLLAMA_LLM_MODEL)
+        llm_model = model_override or SQLiteDB.get_setting("ollama_llm_model", "").strip() or settings.OLLAMA_LLM_MODEL
         url = f"{settings.OLLAMA_HOST}/api/chat"
         payload = {
             "model": llm_model,
@@ -158,8 +160,8 @@ class LLMService:
     async def verify_ollama_status() -> Dict[str, Any]:
         """Checks if Ollama is running and lists downloaded models."""
         url = f"{settings.OLLAMA_HOST}/api/tags"
-        embed_model = SQLiteDB.get_setting("ollama_embed_model", settings.OLLAMA_EMBED_MODEL)
-        llm_model = SQLiteDB.get_setting("ollama_llm_model", settings.OLLAMA_LLM_MODEL)
+        embed_model = SQLiteDB.get_setting("ollama_embed_model", "").strip() or settings.OLLAMA_EMBED_MODEL
+        llm_model = SQLiteDB.get_setting("ollama_llm_model", "").strip() or settings.OLLAMA_LLM_MODEL
         try:
             async with httpx.AsyncClient(timeout=3.0) as client:
                 response = await client.get(url)

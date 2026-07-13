@@ -49,7 +49,7 @@ export default function ThinkingTab({ memoriesList, onRefresh }: ThinkingTabProp
     setResult(null);
     setError("");
     try {
-      const res = await axios.post(`${API_BASE}/search/analyze-prompt`, {
+      const res = await axios.post(`${API_BASE}/decision/analyze-prompt`, {
         raw_prompt: rawPrompt,
         source,
       });
@@ -65,7 +65,7 @@ export default function ThinkingTab({ memoriesList, onRefresh }: ThinkingTabProp
 
   const handleDelete = async (id: number) => {
     try {
-      await axios.delete(`${API_BASE}/search/memories/${id}`);
+      await axios.delete(`${API_BASE}/memory/${id}`);
       onRefresh();
     } catch (e) { console.error(e); }
   };

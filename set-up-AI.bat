@@ -61,6 +61,8 @@ if errorlevel 1 (
     echo [..] Checking AI models...
     call :check_model "llama3.2:3b" "llama3.2_3b"
     call :check_model "nomic-embed-text" "nomic-embed-text"
+    call :check_model "qwen2.5:1.5b" "qwen2.5_1.5b"
+    call :check_model "moondream" "moondream"
 )
 
 :: ===== PYTHON VENV =====

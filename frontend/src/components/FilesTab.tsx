@@ -15,7 +15,22 @@ export default function FilesTab({ monitoredPaths, setMonitoredPaths, filesList,
   const [newPath, setNewPath] = useState("");
   const [indexing, setIndexing] = useState<IndexingState | null>(null);
 
-  // Poll indexing status
+  // Fetch initial indexing status on mount
+  useEffect(() => {
+    const fetchInitialStatus = async () => {
+      try {
+        const res = await axios.get(`${API_BASE}/indexing/status`);
+        if (res.data.running) {
+          setIndexing(res.data);
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    };
+    fetchInitialStatus();
+  }, []);
+
+  // Poll indexing status if running
   useEffect(() => {
     if (!indexing?.running) return;
     const interval = setInterval(async () => {
@@ -83,6 +98,23 @@ export default function FilesTab({ monitoredPaths, setMonitoredPaths, filesList,
   };
 
   const progress = indexing?.total ? Math.round((indexing.done / indexing.total) * 100) : 0;
+  
+  let etaText = "Đang tính toán...";
+  if (indexing?.running && indexing.done > 0 && indexing.elapsed > 0 && indexing.total > indexing.done) {
+    const timePerFile = indexing.elapsed / indexing.done;
+    const remainingFiles = indexing.total - indexing.done;
+    const etaSeconds = Math.round(timePerFile * remainingFiles);
+    
+    if (etaSeconds > 3600) {
+      etaText = `ETA: ${Math.floor(etaSeconds / 3600)}h ${Math.floor((etaSeconds % 3600) / 60)}m`;
+    } else if (etaSeconds > 60) {
+      etaText = `ETA: ${Math.floor(etaSeconds / 60)}m ${etaSeconds % 60}s`;
+    } else {
+      etaText = `ETA: ${etaSeconds}s`;
+    }
+  } else if (indexing && indexing.done === indexing.total && indexing.total > 0) {
+    etaText = "Hoàn tất";
+  }
 
   return (
     <div className="fade-in">
@@ -164,8 +196,11 @@ export default function FilesTab({ monitoredPaths, setMonitoredPaths, filesList,
               <div style={{ width: `${progress}%`, height: "100%", background: "var(--color-indigo)", borderRadius: "6px", transition: "width 0.3s" }} />
             </div>
             <div style={{ display: "flex", justifyContent: "space-between", marginTop: "6px", fontSize: "12px", color: "var(--text-muted)" }}>
-              <span>{indexing.elapsed}s elapsed</span>
-              {indexing.errors > 0 && <span style={{ color: "var(--color-red)" }}>{indexing.errors} errors</span>}
+              <span style={{ display: "flex", gap: "16px" }}>
+                <span>Đã qua: {indexing.elapsed}s</span>
+                <span style={{ color: "var(--color-indigo)" }}>{etaText}</span>
+              </span>
+              {indexing.errors > 0 && <span style={{ color: "var(--color-red)" }}>{indexing.errors} lỗi</span>}
             </div>
           </div>
         )}

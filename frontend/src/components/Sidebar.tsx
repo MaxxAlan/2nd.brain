@@ -2,8 +2,6 @@ import {
   Compass,
   MessageSquare,
   FileText,
-  Clock,
-  Share2,
   Settings as SettingsIcon,
   Terminal,
 } from "lucide-react";
@@ -20,11 +18,9 @@ export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
     { tab: "dashboard", icon: <Compass size={18} />, label: "Dashboard Tổng Quan" },
     { tab: "chat", icon: <MessageSquare size={18} />, label: "Trò chuyện & Q&A" },
     { tab: "files", icon: <FileText size={18} />, label: "Files & Dữ liệu" },
-    { tab: "graph", icon: <Share2 size={18} />, label: "Knowledge Graph" },
-    { tab: "timeline", icon: <Clock size={18} />, label: "Timeline" },
     { tab: "decision", icon: <Compass size={18} />, label: "Cập nhật Tư duy" },
+    { tab: "logs", icon: <Terminal size={18} />, label: "Nhật ký & Hoạt động" },
     { tab: "settings", icon: <SettingsIcon size={18} />, label: "Cấu hình hệ thống" },
-    { tab: "logs", icon: <Terminal size={18} />, label: "Logs & Hoạt động" },
   ];
 
   return (

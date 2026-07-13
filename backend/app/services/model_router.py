@@ -50,6 +50,9 @@ INTENT_RULES: List[Tuple[str, float, str, str]] = [
     # Japanese language → llama (better multilingual)
     (r"[\u3040-\u309f\u30a0-\u30ff]", 70, "japanese", "llama3.2:3b"),
     (r"\b(japanese|nihongo|日本語| JLPT)\b", 70, "japanese", "llama3.2:3b"),
+
+    # Synthesis trigger
+    (r"\b(synthesis|tổng hợp chuyên sâu|tổng hợp tài liệu|tổng hợp từ nhiều nguồn)\b", 95, "synthesis", "gemini-3.1-flash-lite"),
 ]
 
 
@@ -87,6 +90,8 @@ def classify_prompt(prompt: str) -> Dict[str, Any]:
     tool = "rag"  # default: search knowledge base + answer
     if intent == "coding":
         tool = "code"  # suggest opencode for file-level changes
+    elif intent == "synthesis":
+        tool = "synthesis"
     elif intent in ("math", "analysis", "complex"):
         tool = "rag"  # use retrieved context + strong reasoning
 

@@ -83,7 +83,7 @@ export default function ChatTab({
 
       // Tự động lưu Q&A vào Ký ức (SQLite + Vector LanceDB) để cải thiện câu trả lời cho lần sau
       try {
-        await axios.post(`${API_BASE}/search/memorize`, {
+        await axios.post(`${API_BASE}/memory`, {
           key: userMsg.content,
           value: res.data.answer,
           type: "qa_history"
@@ -103,7 +103,7 @@ export default function ChatTab({
 
   const handleMemorizeMessage = async (question: string, answer: string) => {
     try {
-      await axios.post(`${API_BASE}/search/memorize`, { key: question, value: answer, type: "user_preference" });
+      await axios.post(`${API_BASE}/memory`, { key: question, value: answer, type: "user_preference" });
       alert("Đã lưu giải pháp này vào Ký ức thành công!");
     } catch (e) {
       console.error(e);

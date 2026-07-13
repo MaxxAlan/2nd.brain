@@ -78,3 +78,63 @@ class VectorDB:
         except Exception as e:
             print(f"Error in vector search: {str(e)}")
             return []
+
+    @classmethod
+    def find_similar_files(cls, file_id: int, limit: int = 5, min_score: float = 0.65) -> List[Dict[str, Any]]:
+        """
+        Find files with similar content via average chunk vector.
+        Returns list of {file_id, score, chunk_count} sorted by similarity desc.
+        """
+        table = cls.get_table()
+        if table is None:
+            return []
+
+        try:
+            if table.count_rows() == 0:
+                return []
+
+            # Get this file's chunks to compute average vector
+            self_chunks = table.search().where(f"file_id = {file_id}").limit(50).to_list()
+            if not self_chunks:
+                return []
+
+            # Average vector across chunks (file-level embedding)
+            dim = len(self_chunks[0]["vector"])
+            avg_vec = [0.0] * dim
+            for c in self_chunks:
+                v = c["vector"]
+                for i in range(dim):
+                    avg_vec[i] += v[i]
+            n = len(self_chunks)
+            for i in range(dim):
+                avg_vec[i] /= n
+
+            # Search for similar chunks across all files
+            # Over-fetch to get diverse file coverage
+            candidates = table.search(avg_vec).metric("cosine").limit(min(200, table.count_rows())).to_list()
+
+            # Group by file_id, average score per file
+            file_scores: Dict[int, List[float]] = {}
+            for c in candidates:
+                fid = c.get("file_id")
+                if fid is None or fid == file_id:
+                    continue
+                # LanceDB cosine returns distance (lower = more similar)
+                # Convert: score = 1 - distance
+                dist = c.get("_distance", 1.0)
+                score = max(0.0, 1.0 - dist)
+                file_scores.setdefault(fid, []).append(score)
+
+            # Rank files by average score
+            results = []
+            for fid, scores in file_scores.items():
+                avg_score = sum(scores) / len(scores)
+                if avg_score >= min_score:
+                    results.append({"file_id": fid, "score": round(avg_score, 4), "chunk_count": len(scores)})
+
+            results.sort(key=lambda x: -x["score"])
+            return results[:limit]
+
+        except Exception as e:
+            print(f"Error in find_similar_files: {e}")
+            return []
