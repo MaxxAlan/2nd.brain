@@ -48,3 +48,10 @@ dist/
 
 # Local data & logs
 data/
+
+# PyInstaller build artifacts
+build/
+
+# Temp output files
+output-*.md
+list_pptx.ps1

@@ -8,11 +8,49 @@ class HybridSearch:
     @staticmethod
     async def search(query: str, limit: int = 10, k: int = 60, query_vector: List[float] = None) -> List[Dict[str, Any]]:
         """
-        Performs Hybrid Search using Reciprocal Rank Fusion (RRF).
-        Combines SQLite FTS5 (Keyword) and LanceDB (Semantic) search.
+        Performs Graph-Augmented Hybrid Search (G-RAG) using RRF and Spread Activation.
+        Combines SQLite FTS5 (Keyword), LanceDB (Semantic) and Graph activations.
         """
         if not query.strip():
             return []
+            
+        conn = get_db_connection()
+        
+        # 0. G-RAG: Entity Extraction
+        all_nodes = conn.execute("SELECT id, label, type, parent_id FROM nodes").fetchall()
+        matched_node_ids = []
+        query_lower = query.lower()
+        for node in all_nodes:
+            label_lower = node["label"].lower()
+            if len(label_lower) >= 3 and label_lower in query_lower:
+                matched_node_ids.append(node["id"])
+                
+        # 0b. G-RAG: Spread Activation
+        graph_file_activations = {}
+        if matched_node_ids:
+            try:
+                from app.core.neuron_network import NeuronNetwork
+                activated = NeuronNetwork.activate(matched_node_ids, intensity=1.0)
+                for item in activated:
+                    nid = item["id"]
+                    activation = item["activation"]
+                    
+                    if nid.startswith("file:"):
+                        file_path = nid.split("file:", 1)[1]
+                        row = conn.execute("SELECT id FROM files WHERE path = ?", (file_path,)).fetchone()
+                        if row:
+                            fid = row["id"]
+                            graph_file_activations[fid] = max(graph_file_activations.get(fid, 0.0), activation)
+                    else:
+                        p_row = conn.execute("SELECT parent_id FROM nodes WHERE id = ?", (nid,)).fetchone()
+                        if p_row and p_row["parent_id"] and p_row["parent_id"].startswith("file:"):
+                            file_path = p_row["parent_id"].split("file:", 1)[1]
+                            row = conn.execute("SELECT id FROM files WHERE path = ?", (file_path,)).fetchone()
+                            if row:
+                                fid = row["id"]
+                                graph_file_activations[fid] = max(graph_file_activations.get(fid, 0.0), activation * 0.9)
+            except Exception as e:
+                print(f"Error running G-RAG Spread Activation: {str(e)}")
             
         # 1. Fetch Keyword results (FTS5)
         keyword_results = SQLiteDB.keyword_search(query, limit=50)
@@ -22,8 +60,7 @@ class HybridSearch:
             query_vector = await LLMService.get_embedding(query)
         vector_results = VectorDB.search_similarity(query_vector, limit=50)
         
-        # 3. Perform Reciprocal Rank Fusion (RRF)
-        # Unique key is (file_id, chunk_index)
+        # 3. Perform Reciprocal Rank Fusion (RRF) with Graph score boost
         rrf_scores = {}
         chunk_details = {}
         
@@ -41,16 +78,11 @@ class HybridSearch:
             }
             
         # Rank vector results
-        # VectorDB search results have fields: file_id, chunk_index, content
-        # Note: Vector DB doesn't store file paths, so we'll look them up.
         file_meta_cache = {}
         
-        # Helper to query path & filename by file_id
         def get_file_meta(fid: int):
             if fid not in file_meta_cache:
-                conn = get_db_connection()
                 row = conn.execute("SELECT path, filename FROM files WHERE id = ?", (fid,)).fetchone()
-                conn.close()
                 if row:
                     file_meta_cache[fid] = (row["path"], row["filename"])
                 else:
@@ -58,7 +90,6 @@ class HybridSearch:
             return file_meta_cache[fid]
             
         for rank, res in enumerate(vector_results, start=1):
-            # VectorDB items might have keys depending on LanceDB serialization
             fid = res.get("file_id")
             c_idx = res.get("chunk_index")
             content = res.get("content", "")
@@ -82,6 +113,14 @@ class HybridSearch:
                     "search_types": ["semantic"]
                 }
                 
+        # 3b. Apply Graph Score Booster
+        for key in rrf_scores:
+            fid, c_idx = key
+            activation = graph_file_activations.get(fid, 0.0)
+            if activation > 0:
+                rrf_scores[key] += 1.5 * activation
+                chunk_details[key]["search_types"].append("graph_boosted")
+                
         # 4. Sort by RRF score descending
         sorted_keys = sorted(rrf_scores.keys(), key=lambda x: rrf_scores[x], reverse=True)
         
@@ -92,4 +131,43 @@ class HybridSearch:
             detail["rrf_score"] = rrf_scores[key]
             top_results.append(detail)
             
+        # 6. G-RAG: Context Enrichment
+        # If highly activated files are not present in top results, inject them as auxiliary context
+        top_active_files = sorted(graph_file_activations.items(), key=lambda x: x[1], reverse=True)
+        included_file_ids = {key[0] for key in sorted_keys[:limit]}
+        
+        enriched_chunks = []
+        for fid, activation in top_active_files:
+            if activation < 0.15:
+                continue
+            if fid in included_file_ids:
+                continue
+                
+            # Fetch the first chunk of this highly relevant file
+            enriched_row = conn.execute("""
+                SELECT c.chunk_index, c.content, f.path, f.filename
+                FROM chunks c
+                JOIN files f ON c.file_id = f.id
+                WHERE c.file_id = ?
+                ORDER BY c.chunk_index ASC
+                LIMIT 1
+            """, (fid,)).fetchone()
+            
+            if enriched_row:
+                enriched_chunks.append({
+                    "file_id": fid,
+                    "chunk_index": enriched_row["chunk_index"],
+                    "content": enriched_row["content"],
+                    "path": enriched_row["path"],
+                    "filename": enriched_row["filename"],
+                    "search_types": ["graph_augmented"],
+                    "rrf_score": 1.5 * activation
+                })
+                # Only enrich up to 2 files to avoid context overflow
+                if len(enriched_chunks) >= 2:
+                    break
+                    
+        top_results.extend(enriched_chunks)
+        conn.close()
+        
         return top_results

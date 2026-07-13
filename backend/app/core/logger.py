@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 
-LOG_DIR = Path(__file__).resolve().parent.parent.parent.parent / "data" / "logs"
+LOG_DIR = Path.home() / ".2ndbrain" / "logs"
 os.makedirs(LOG_DIR, exist_ok=True)
 
 class ActivityLogger:

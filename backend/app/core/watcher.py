@@ -49,14 +49,15 @@ EXCLUDE_DIRS = {
 }
 EXCLUDE_EXTS = {
     ".exe", ".dll", ".so", ".dylib", ".bin", ".zip", ".tar",
-    ".gz", ".rar", ".7z", ".png", ".jpg", ".jpeg", ".gif",
+    ".gz", ".rar", ".7z",
     ".mp3", ".wav", ".iso", ".sqlite",
     ".db", ".db-wal", ".db-shm", ".db-journal",
     ".pyc", ".pyd", ".class", ".o", ".obj",
-    ".woff", ".woff2", ".ttf", ".eot", ".ico", ".bmp",
+    ".woff", ".woff2", ".ttf", ".eot", ".ico",
     ".wasm", ".dat", ".cache", ".lock",
 }
-DOCUMENT_EXTS = {".pdf", ".docx", ".xlsx", ".pptx", ".doc", ".ppt"}
+DOCUMENT_EXTS = {".pdf", ".docx", ".xlsx", ".pptx", ".doc", ".ppt", ".xls"}
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tiff", ".tif"}
 VIDEO_EXTS = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".flv", ".wmv", ".m4v"}
 
 MAX_INDEXABLE_SIZE = 20 * 1024 * 1024  # 20 MB — supports research papers, large docs

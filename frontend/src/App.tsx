@@ -9,7 +9,6 @@ import ChatTab from "./components/ChatTab";
 import FilesTab from "./components/FilesTab";
 import GraphTab from "./components/GraphTab";
 import TimelineTab from "./components/TimelineTab";
-import DecisionTab from "./components/DecisionTab";
 import ThinkingTab from "./components/ThinkingTab";
 import SettingsTab from "./components/SettingsTab";
 import LogsTab from "./components/LogsTab";

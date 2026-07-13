@@ -1,4 +1,5 @@
 import asyncio
+import os
 import sys
 import time
 from pathlib import Path
@@ -337,10 +338,11 @@ async def index_all(paths: list[str] = None):
     indexing_state.started_at = time.time()
 
     try:
-        from app.core.watcher import should_ignore, EXCLUDE_DIRS, VIDEO_EXTS, DOCUMENT_EXTS
+        from app.core.watcher import should_ignore, EXCLUDE_DIRS, VIDEO_EXTS, DOCUMENT_EXTS, IMAGE_EXTS
         MAX_FILE_SIZE = 5 * 1024 * 1024
         MAX_DOC_SIZE = 50 * 1024 * 1024
         MAX_VIDEO_SIZE = 80 * 1024 * 1024 * 1024
+        MAX_IMAGE_SIZE = 20 * 1024 * 1024
 
         # Collect all files
         all_files = []
@@ -359,6 +361,8 @@ async def index_all(paths: list[str] = None):
                                 max_size = MAX_VIDEO_SIZE
                             elif ext in DOCUMENT_EXTS:
                                 max_size = MAX_DOC_SIZE
+                            elif ext in IMAGE_EXTS:
+                                max_size = MAX_IMAGE_SIZE
                             else:
                                 max_size = MAX_FILE_SIZE
                             if fp.stat().st_size <= max_size:
