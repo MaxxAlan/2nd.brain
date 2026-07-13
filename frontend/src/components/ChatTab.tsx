@@ -12,6 +12,8 @@ interface ChatTabProps {
   setChatLoading: React.Dispatch<React.SetStateAction<boolean>>;
   useCloud: boolean;
   setUseCloud: React.Dispatch<React.SetStateAction<boolean>>;
+  initialChatQuery?: string;
+  setInitialChatQuery?: (q: string) => void;
 }
 
 export default function ChatTab({
@@ -21,6 +23,8 @@ export default function ChatTab({
   setChatLoading,
   useCloud,
   setUseCloud,
+  initialChatQuery,
+  setInitialChatQuery,
 }: ChatTabProps) {
   const [chatInput, setChatInput] = useState("");
   const [pendingOpencode, setPendingOpencode] = useState<{ task: string; msgIdx: number } | null>(null);
@@ -39,31 +43,11 @@ export default function ChatTab({
     scrollToBottom();
   }, [chatMessages, chatLoading]);
 
-  useEffect(() => {
-    if (!isAdminMode || chatMessages.length === 0 || chatLoading) return;
-    
-    const lastMsgIdx = chatMessages.length - 1;
-    const lastMsg = chatMessages[lastMsgIdx];
-    if (lastMsg.role !== "assistant") return;
-    if (executedMsgIndices.includes(lastMsgIdx)) return;
-    
-    const ocMatch = lastMsg.content.match(/\[OPENCODE:\s*(.+?)\]/);
-    const shellMatch = lastMsg.content.match(/\[SHELL:\s*(.+?)\]/);
-    
-    if (ocMatch && !opencodeLoading && (!pendingOpencode || pendingOpencode.msgIdx !== lastMsgIdx)) {
-      handleExecuteOpencode(ocMatch[1], lastMsgIdx);
-    } else if (shellMatch && !shellLoading && (!pendingShell || pendingShell.msgIdx !== lastMsgIdx)) {
-      handleExecuteShell(shellMatch[1], lastMsgIdx);
-    }
-  }, [chatMessages, isAdminMode, chatLoading, opencodeLoading, shellLoading, pendingOpencode, pendingShell, executedMsgIndices]);
+  const sendMessage = async (text: string) => {
+    if (!text.trim()) return;
 
-  const handleSendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!chatInput.trim()) return;
-
-    const userMsg: ChatMessage = { role: "user", content: chatInput };
+    const userMsg: ChatMessage = { role: "user", content: text };
     setChatMessages((prev) => [...prev, userMsg]);
-    setChatInput("");
     setChatLoading(true);
 
     try {
@@ -99,6 +83,41 @@ export default function ChatTab({
     } finally {
       setChatLoading(false);
     }
+  };
+
+  useEffect(() => {
+    if (initialChatQuery && initialChatQuery.trim()) {
+      sendMessage(initialChatQuery);
+      if (setInitialChatQuery) {
+        setInitialChatQuery("");
+      }
+    }
+  }, [initialChatQuery]);
+
+  useEffect(() => {
+    if (!isAdminMode || chatMessages.length === 0 || chatLoading) return;
+    
+    const lastMsgIdx = chatMessages.length - 1;
+    const lastMsg = chatMessages[lastMsgIdx];
+    if (lastMsg.role !== "assistant") return;
+    if (executedMsgIndices.includes(lastMsgIdx)) return;
+    
+    const ocMatch = lastMsg.content.match(/\[OPENCODE:\s*(.+?)\]/);
+    const shellMatch = lastMsg.content.match(/\[SHELL:\s*(.+?)\]/);
+    
+    if (ocMatch && !opencodeLoading && (!pendingOpencode || pendingOpencode.msgIdx !== lastMsgIdx)) {
+      handleExecuteOpencode(ocMatch[1], lastMsgIdx);
+    } else if (shellMatch && !shellLoading && (!pendingShell || pendingShell.msgIdx !== lastMsgIdx)) {
+      handleExecuteShell(shellMatch[1], lastMsgIdx);
+    }
+  }, [chatMessages, isAdminMode, chatLoading, opencodeLoading, shellLoading, pendingOpencode, pendingShell, executedMsgIndices]);
+
+  const handleSendMessage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!chatInput.trim()) return;
+    const text = chatInput;
+    setChatInput("");
+    await sendMessage(text);
   };
 
   const handleMemorizeMessage = async (question: string, answer: string) => {

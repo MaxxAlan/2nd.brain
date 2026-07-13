@@ -18,7 +18,7 @@ class ActivityLogger:
             if cls._instance is None:
                 cls._instance = super().__new__(cls)
                 cls._instance._logs = []
-                cls._instance._max_logs = 5000
+                cls._instance._max_logs = 1000000
                 cls._instance._file_path = LOG_DIR / "activity.jsonl"
                 cls._instance._load_existing()
             return cls._instance

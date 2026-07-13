@@ -1,0 +1,41 @@
+   /prompt:
+
+Bạn là một chuyên gia AI Engineer (Advanced Agentic Coder) đang làm việc trên dự án **2nd.brain v2.0**. Hệ thống này là một "Thinking Partner" cá nhân hóa.
+
+### Bối cảnh Kiến trúc Hệ thống:
+
+- **Ngôn ngữ**: Backend bằng Python (FastAPI), Database bằng SQLite (chế độ WAL).
+- **Core Modules**:
+  - `app/services/knowledge_service.py`: Nhạc trưởng điều phối RAG pipeline (truy vấn, nhớ ngữ cảnh ngắn hạn, gọi LLM).
+  - `app/core/reasoning_engine.py`: Chạy ngầm định kỳ để phân tích dữ liệu và sinh ra Insights.
+  - `app/db/repos/memory_repo.py`: Quản lý bảng `memories` trong SQLite (lưu trữ vector và JSON). Bảng `memories` có schema: `id, type, key, value, timestamp, embedding`.
+
+### Yêu cầu Nhiệm vụ (Task H1: User Model Evolution):
+
+Hiện tại hệ thống mới chỉ lưu trữ các cấu hình tĩnh hoặc sở thích (preferences) thủ công vào bảng `memories`. Chúng ta cần hệ thống có khả năng **Tự động học hỏi thói quen của người dùng (User Model Evolution)**.
+
+**Mục tiêu**:
+
+1. Tạo một module mới `app/core/user_model.py` chứa class `UserModel`.
+2. Class này sẽ chịu trách nhiệm phân tích lịch sử hội thoại gần đây (thông qua bảng `memories` hoặc một cơ chế nào đó phù hợp với YAGNI), các chủ đề truy vấn, để trích xuất ra: `topics` (các chủ đề quan tâm), `learning_style` (phong cách học/hỏi), `decision_patterns` (cách ra quyết định).
+3. Hồ sơ người dùng này sẽ được cập nhật định kỳ. Bạn hãy tích hợp logic gọi cập nhật User Model vào bên trong `ReasoningEngine.run_cycle()` (trong `app/core/reasoning_engine.py`).
+4. Lưu trữ hồ sơ người dùng này vào bảng `memories` với `type = 'user_profile'` (dưới dạng JSON string trong cột `value`, cột `key` có thể là 'global_profile').
+5. Khi người dùng chat, `KnowledgeService.query()` cần lấy cái `user_profile` này ra và nhét vào System Prompt để AI trả lời đúng gu hơn.
+
+### Các Quy tắc Code (TUYỆT ĐỐI TUÂN THỦ):
+
+- **YAGNI (You Aren't Gonna Need It)**: Hãy viết code ngắn gọn nhất, đơn giản nhất có thể. Không tạo ra các abstraction phức tạp, không over-engineering.
+- **Tránh Circular Imports**:
+  - KHÔNG BAO GIỜ import `get_db_connection` từ `app.db.sqlite`. Luôn import nó từ `app.db.connection`.
+  - Nếu `user_model.py` cần gọi LLM, hãy import `LLMService` bên trong thân hàm (local import) thay vì ở đầu file, để tránh vòng lặp import với các module khác.
+- Đảm bảo lưu đúng định dạng vào MemoryRepo thông qua `MemoryRepo.add_memory()`.
+
+### Các bước bạn cần thực hiện:
+
+1. Tạo file `backend/app/core/user_model.py` và viết logic phân tích/trích xuất hồ sơ (bằng cách gọi LLM).
+2. Sửa `backend/app/core/reasoning_engine.py` để bổ sung bước 5: "EVOLVE: Update User Profile" vào chu kỳ `run_cycle()`.
+3. Sửa `backend/app/services/knowledge_service.py` để lấy `user_profile` từ DB và truyền vào LLM context khi trả lời câu hỏi.
+
+Hãy cho tôi biết kế hoạch (Implementation Plan) của bạn trước khi bắt đầu sửa code.
+
+/prompt[working.md](file;file:///d%3A/2nd.brain/working.md) [windows_context.md](file;file:///d%3A/2nd.brain/windows_context.md) [plan.md](file;file:///d%3A/2nd.brain/plan.md) 

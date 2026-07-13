@@ -216,10 +216,7 @@ def auto_discover_paths() -> List[str]:
             new_paths.append(posix)
             existing_set.add(posix)
             
-    # 1. Always monitor the current project root directory
-    from app.config import settings
-    base_dir = str(settings.BASE_DIR.resolve().as_posix())
-    add_path(base_dir)
+    # 1. Do not automatically monitor the current project root directory to allow user-only paths.
     
     # 2. Disabled automatic system folder scanning to prevent overloading and locking issues.
     # Users can manually add other directories via the files tab in the UI.

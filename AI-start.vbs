@@ -47,7 +47,7 @@ If Not ollamaRunning Then
 End If
 
 ' Start Backend (visible window for debugging)
-WshShell.Run "cmd /c cd /d """ & backendDir & """ && title 2nd.brain Backend && """ & venvPython & """ run.py", 1, False
+WshShell.Run "cmd /c cd /d """ & backendDir & """ && title 2nd.brain Backend && """ & venvPython & """ run.py", 0, False
 
 ' Wait for backend ready (max 30s)
 ready = False
@@ -67,7 +67,7 @@ If Not ready Then
 End If
 
 ' Start Frontend
-WshShell.Run "cmd /c cd /d """ & frontendDir & """ && title 2nd.brain Frontend && npm run dev", 1, False
+WshShell.Run "cmd /c cd /d """ & frontendDir & """ && title 2nd.brain Frontend && npm run dev", 0, False
 
 WScript.Sleep 4000
 WshShell.Run "http://localhost:2406"

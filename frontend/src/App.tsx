@@ -22,6 +22,7 @@ export default function App() {
   const [memoriesList, setMemoriesList] = useState<MemoryItem[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatLoading, setChatLoading] = useState(false);
+  const [initialChatQuery, setInitialChatQuery] = useState("");
   const [useCloud, setUseCloud] = useState(false);
   const [appSettings, setAppSettings] = useState({
     gemini_api_key: "",
@@ -33,6 +34,11 @@ export default function App() {
     rag_limit: 5,
     search_limit: 10
   });
+
+  const handleStartChat = (query: string) => {
+    setActiveTab("chat");
+    setInitialChatQuery(query);
+  };
 
   const fetchData = useCallback(async () => {
     try {
@@ -60,7 +66,15 @@ export default function App() {
   const renderTab = () => {
     switch (activeTab) {
       case "dashboard":
-        return <DashboardTab stats={stats} memoriesList={memoriesList} onRefresh={fetchData} />;
+        return (
+          <DashboardTab
+            stats={stats}
+            memoriesList={memoriesList}
+            onRefresh={fetchData}
+            onStartChat={handleStartChat}
+            onNavigateToTab={setActiveTab}
+          />
+        );
       case "chat":
         return (
           <ChatTab
@@ -70,6 +84,8 @@ export default function App() {
             setChatLoading={setChatLoading}
             useCloud={useCloud}
             setUseCloud={setUseCloud}
+            initialChatQuery={initialChatQuery}
+            setInitialChatQuery={setInitialChatQuery}
           />
         );
       case "files":

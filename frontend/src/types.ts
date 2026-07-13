@@ -61,8 +61,11 @@ export interface MemoryItem {
 export interface InsightItem {
   id: number;
   category: string;
+  title?: string;
   content: string;
   related_files: string[];
+  actions?: string[];
+  priority?: number;
   is_dismissed: boolean;
   timestamp: number;
 }

@@ -8,9 +8,17 @@ interface DashboardTabProps {
   stats: StatItem | null;
   memoriesList: MemoryItem[];
   onRefresh: () => void;
+  onStartChat: (query: string) => void;
+  onNavigateToTab: (tab: any) => void;
 }
 
-export default function DashboardTab({ stats, memoriesList, onRefresh }: DashboardTabProps) {
+export default function DashboardTab({
+  stats,
+  memoriesList,
+  onRefresh,
+  onStartChat,
+  onNavigateToTab
+}: DashboardTabProps) {
   const errorAlerts = memoriesList.filter((m) => m.type === "error_alert");
   const [insights, setInsights] = useState<InsightItem[]>([]);
 
@@ -44,6 +52,49 @@ export default function DashboardTab({ stats, memoriesList, onRefresh }: Dashboa
     } catch (e) {
       console.error(e);
     }
+  };
+
+  const handleActionClick = (insight: InsightItem, action: string) => {
+    if (action === "Xem graph") {
+      onNavigateToTab("graph");
+      return;
+    }
+    if (action === "Xem timeline") {
+      onNavigateToTab("logs");
+      return;
+    }
+    if (action === "Bỏ qua") {
+      handleDismissInsight(insight.id);
+      return;
+    }
+
+    let prompt = "";
+    if (action === "Thảo luận") {
+      prompt = `Tôi muốn thảo luận về đề xuất: "${insight.title || insight.content}".\nChi tiết: ${insight.content}`;
+      if (insight.related_files && insight.related_files.length > 0) {
+        prompt += `\nCác file liên quan: ${insight.related_files.join(", ")}`;
+      }
+    } else if (insight.category === "cluster") {
+      if (action === "Tổng hợp thành summary") {
+        prompt = `Hãy viết một bài tổng hợp ngắn gọn (summary) về chủ đề nổi bật: "${insight.title || insight.content}".\nDựa trên thông tin và ngữ cảnh từ các file liên quan sau:\n${insight.related_files.map(f => `- ${f}`).join("\n")}`;
+      } else {
+        prompt = `Tôi muốn thảo luận về chủ đề nổi bật: "${insight.title || insight.content}".\nChi tiết: ${insight.content}\nCác file liên quan: ${insight.related_files.join(", ")}`;
+      }
+    } else if (insight.category === "missing_link") {
+      if (action === "Tạo liên kết") {
+        prompt = `Tôi muốn tạo liên kết giữa các tài liệu sau:\n${insight.related_files.map(f => `- ${f}`).join("\n")}\nHãy phân tích và giải thích chi tiết tại sao các file này nên được liên kết và đề xuất nội dung kết nối.`;
+      } else if (action === "Xem chi tiết") {
+        prompt = `Hãy phân tích chi tiết mối liên hệ và điểm chung giữa các file:\n${insight.related_files.map(f => `- ${f}`).join("\n")}`;
+      } else {
+        prompt = `Hãy giúp tôi tạo liên kết và thảo luận về các tài liệu sau: ${insight.related_files.join(", ")}`;
+      }
+    } else if (insight.category === "trend") {
+      prompt = `Tôi muốn phân tích xu hướng phát triển tri thức tuần này:\n"${insight.title || insight.content}"\nChi tiết: ${insight.content}`;
+    } else {
+      prompt = `Tôi muốn thảo luận về đề xuất Insight: "${insight.title || insight.content}"\n${insight.content}`;
+    }
+
+    onStartChat(prompt);
   };
 
   const handleTriggerScan = async () => {
@@ -112,7 +163,7 @@ export default function DashboardTab({ stats, memoriesList, onRefresh }: Dashboa
           </p>
           <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
             {insights.map((insight) => (
-              <div key={insight.id} style={{ backgroundColor: "rgba(0, 0, 0, 0.3)", padding: "16px", borderRadius: "10px", borderLeft: "4px solid var(--color-amber)" }}>
+              <div key={insight.id} style={{ backgroundColor: "rgba(255, 255, 255, 0.07)", padding: "16px", borderRadius: "10px", borderLeft: "4px solid var(--color-amber)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "8px" }}>
                   <span className="graph-badge concept" style={{ backgroundColor: "rgba(245, 158, 11, 0.2)", color: "#fcd34d", border: "1px solid rgba(245, 158, 11, 0.3)" }}>
                     {insight.category}
@@ -121,6 +172,11 @@ export default function DashboardTab({ stats, memoriesList, onRefresh }: Dashboa
                     <X size={16} color="var(--text-secondary)" />
                   </button>
                 </div>
+                {insight.title && (
+                  <h3 style={{ fontSize: "15px", fontWeight: "600", color: "#fef08a", marginTop: 0, marginBottom: "8px" }}>
+                    {insight.title}
+                  </h3>
+                )}
                 <div style={{ fontSize: "14px", color: "var(--text-primary)", lineHeight: "1.5" }}>
                   {insight.content}
                 </div>
@@ -132,6 +188,55 @@ export default function DashboardTab({ stats, memoriesList, onRefresh }: Dashboa
                     ))}
                   </div>
                 )}
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "12px" }}>
+                  {insight.actions && insight.actions.map((action) => (
+                    <button
+                      key={action}
+                      onClick={() => handleActionClick(insight, action)}
+                      className="btn"
+                      style={{
+                        padding: "4px 10px",
+                        fontSize: "12px",
+                        borderRadius: "6px",
+                        backgroundColor: "rgba(245, 158, 11, 0.15)",
+                        color: "#fcd34d",
+                        border: "1px solid rgba(245, 158, 11, 0.35)",
+                        cursor: "pointer",
+                        transition: "all 0.2s"
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.backgroundColor = "rgba(245, 158, 11, 0.3)";
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.backgroundColor = "rgba(245, 158, 11, 0.15)";
+                      }}
+                    >
+                      {action}
+                    </button>
+                  ))}
+                  <button
+                    onClick={() => handleActionClick(insight, "Thảo luận")}
+                    className="btn"
+                    style={{
+                      padding: "4px 10px",
+                      fontSize: "12px",
+                      borderRadius: "6px",
+                      backgroundColor: "rgba(99, 102, 241, 0.15)",
+                      color: "#a5b4fc",
+                      border: "1px solid rgba(99, 102, 241, 0.35)",
+                      cursor: "pointer",
+                      transition: "all 0.2s"
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.backgroundColor = "rgba(99, 102, 241, 0.3)";
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.backgroundColor = "rgba(99, 102, 241, 0.15)";
+                    }}
+                  >
+                    💬 Thảo luận thêm
+                  </button>
+                </div>
               </div>
             ))}
           </div>

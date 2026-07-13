@@ -152,18 +152,12 @@ def init_db():
     except Exception:
         cursor.execute("ALTER TABLE memories ADD COLUMN embedding TEXT")
     
-    # Default settings if not exists (auto-seed project root as default monitored path)
-    from app.config import settings
-    base_path = str(settings.BASE_DIR.resolve().as_posix())
-    
+    # Default settings if not exists (initialize empty list for monitored paths)
     cursor.execute("SELECT value FROM settings WHERE key = 'monitored_paths'")
     row = cursor.fetchone()
     if not row:
         cursor.execute("INSERT INTO settings (key, value) VALUES (?, ?)", 
-                       ("monitored_paths", json.dumps([base_path])))
-    elif json.loads(row[0]) == []:
-        cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", 
-                       ("monitored_paths", json.dumps([base_path])))
+                       ("monitored_paths", json.dumps([])))
     
     # Ensure root node exists (tree root for knowledge graph)
     cursor.execute("SELECT id FROM nodes WHERE id = 'root'")

@@ -6,7 +6,7 @@ router = APIRouter()
 
 @router.get("")
 def get_logs(
-    limit: int = Query(default=200, le=2000),
+    limit: int = Query(default=200),
     level: Optional[str] = Query(default=None),
     category: Optional[str] = Query(default=None),
     since: Optional[float] = Query(default=None)

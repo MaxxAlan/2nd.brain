@@ -286,11 +286,29 @@ class ReasoningEngine:
         for r in rows:
             try:
                 data = json.loads(r["value"])
-                data["id"] = r["id"]
-                data["memory_timestamp"] = r["timestamp"]
-                results.append(data)
+                results.append({
+                    "id": r["id"],
+                    "category": data.get("type", ""),
+                    "title": data.get("title", ""),
+                    "content": data.get("description", data.get("title", "")),
+                    "related_files": data.get("evidence", []),
+                    "actions": data.get("actions", []),
+                    "priority": data.get("priority", 0.5),
+                    "is_dismissed": False,
+                    "timestamp": r["timestamp"],
+                })
             except Exception:
-                results.append({"id": r["id"], "title": r["key"], "timestamp": r["timestamp"]})
+                results.append({
+                    "id": r["id"],
+                    "category": "",
+                    "title": r["key"],
+                    "content": r["key"],
+                    "related_files": [],
+                    "actions": [],
+                    "priority": 0.5,
+                    "is_dismissed": False,
+                    "timestamp": r["timestamp"],
+                })
 
         return results
 
