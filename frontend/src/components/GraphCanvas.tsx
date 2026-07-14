@@ -114,14 +114,28 @@ export default function GraphCanvas({ nodes, edges }: GraphCanvasProps) {
         const sNode = nodeMap.get(edge.source);
         const tNode = nodeMap.get(edge.target);
         if (sNode && tNode) {
-          ctx.strokeStyle =
-            hoverNodeRef && (hoverNodeRef.id === sNode.id || hoverNodeRef.id === tNode.id)
-              ? "rgba(99, 102, 241, 0.6)"
-              : "rgba(255, 255, 255, 0.08)";
+          const isHighlight = hoverNodeRef && (hoverNodeRef.id === sNode.id || hoverNodeRef.id === tNode.id);
+          const isHierarchy = edge.type === "contains" || edge.type === "belongs_to";
+          const isCrossLink = edge.type === "links_to";
+
+          if (isCrossLink) {
+            ctx.strokeStyle = isHighlight ? "rgba(234, 179, 8, 0.7)" : "rgba(234, 179, 8, 0.2)";
+            ctx.setLineDash([6, 4]);
+          } else if (isHierarchy) {
+            ctx.strokeStyle = isHighlight ? "rgba(99, 102, 241, 0.6)" : "rgba(99, 102, 241, 0.15)";
+            ctx.setLineDash([]);
+            ctx.lineWidth = (edge.weight || 1) > 0.8 ? 2 : 1;
+          } else {
+            ctx.strokeStyle = isHighlight ? "rgba(99, 102, 241, 0.6)" : "rgba(255, 255, 255, 0.08)";
+            ctx.setLineDash([]);
+          }
+
           ctx.beginPath();
           ctx.moveTo(sNode.x || 0, sNode.y || 0);
           ctx.lineTo(tNode.x || 0, tNode.y || 0);
           ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.lineWidth = 1;
         }
       });
 
@@ -129,6 +143,8 @@ export default function GraphCanvas({ nodes, edges }: GraphCanvasProps) {
         let radius = 6;
         let color = "#6366f1";
         if (node.type === "project") { radius = 11; color = "#a855f7"; }
+        else if (node.type === "topic") { radius = 10; color = node.properties?.color || "#6366f1"; }
+        else if (node.type === "subtopic") { radius = 8; color = node.properties?.color || "#8b5cf6"; }
         else if (node.type === "library") { radius = 5; color = "#06b6d4"; }
         else if (node.type === "class") { radius = 6; color = "#10b981"; }
         else if (node.type === "function") { radius = 5; color = "#f97316"; }
@@ -144,9 +160,10 @@ export default function GraphCanvas({ nodes, edges }: GraphCanvasProps) {
         ctx.fill();
         ctx.shadowBlur = 0;
 
-        if (isHovered || node.type === "project" || node.type === "author") {
+        const alwaysShowLabel = node.type === "project" || node.type === "author" || node.type === "topic" || node.type === "subtopic";
+        if (isHovered || alwaysShowLabel) {
           ctx.fillStyle = "white";
-          ctx.font = node.type === "project" || node.type === "author" ? "bold 11px sans-serif" : "10px sans-serif";
+          ctx.font = alwaysShowLabel ? "bold 11px sans-serif" : "10px sans-serif";
           ctx.fillText(node.label, (node.x || 0) + 12, (node.y || 0) + 4);
         }
       });

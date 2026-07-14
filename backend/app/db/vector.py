@@ -62,8 +62,8 @@ class VectorDB:
                 pass
 
     @classmethod
-    def search_similarity(cls, query_vector: List[float], limit: int = 5) -> List[Dict[str, Any]]:
-        """Performs cosine/L2 vector similarity search."""
+    def search_similarity(cls, query_vector: List[float], limit: int = 5, where: str = None) -> List[Dict[str, Any]]:
+        """Performs cosine/L2 vector similarity search with optional SQL-like where filter."""
         table = cls.get_table()
         if table is None:
             return []
@@ -73,7 +73,10 @@ class VectorDB:
             if table.count_rows() == 0:
                 return []
             # Performs vector search
-            results = table.search(query_vector).metric("cosine").limit(limit).to_list()
+            search_builder = table.search(query_vector).metric("cosine").limit(limit)
+            if where:
+                search_builder = search_builder.where(where)
+            results = search_builder.to_list()
             return results
         except Exception as e:
             print(f"Error in vector search: {str(e)}")

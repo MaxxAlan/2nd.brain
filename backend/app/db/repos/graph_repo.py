@@ -115,6 +115,8 @@ class GraphRepo:
                 "id": r["id"],
                 "type": r["type"],
                 "label": r["label"],
+                "parent_id": r["parent_id"],
+                "depth": r["depth"],
                 "properties": json.loads(r["properties"] or "{}")
             })
 
@@ -123,7 +125,8 @@ class GraphRepo:
             edges.append({
                 "source": r["source"],
                 "target": r["target"],
-                "type": r["type"]
+                "type": r["type"],
+                "weight": r["weight"]
             })
 
         return {"nodes": nodes, "edges": edges, "total": total_nodes}

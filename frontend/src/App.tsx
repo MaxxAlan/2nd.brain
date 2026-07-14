@@ -7,11 +7,12 @@ import Header from "./components/Header";
 import DashboardTab from "./components/DashboardTab";
 import ChatTab from "./components/ChatTab";
 import FilesTab from "./components/FilesTab";
+import TopicsTab from "./components/TopicsTab";
 import ThinkingTab from "./components/ThinkingTab";
 import SettingsTab from "./components/SettingsTab";
 import ActivityTab from "./components/ActivityTab";
 
-type Tab = "dashboard" | "chat" | "files" | "graph" | "timeline" | "decision" | "settings" | "logs";
+type Tab = "dashboard" | "chat" | "files" | "topics" | "graph" | "timeline" | "decision" | "settings" | "logs";
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
@@ -97,6 +98,8 @@ export default function App() {
             onRefresh={fetchData}
           />
         );
+      case "topics":
+        return <TopicsTab onRefresh={fetchData} />;
       case "decision":
         return <ThinkingTab memoriesList={memoriesList} onRefresh={fetchData} />;
       case "settings":

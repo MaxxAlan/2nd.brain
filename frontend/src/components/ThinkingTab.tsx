@@ -6,21 +6,30 @@ import axios from "axios";
 
 const PROFILE_TEMPLATE = `Phân tích prompt sau của tôi và trích xuất hồ sơ tư duy của tôi dưới dạng JSON. Trả về JSON duy nhất, không giải thích, không markdown fences:
 
+
+
 {
+
   "thinking_style": "phong cách tư duy",
+
   "response_preference": "tôi thích AI trả lời thế nào",
-  "personality_traits": ["tính cách 1", "tính cách 2"],
-  "domain_expertise": ["lĩnh vực 1", "lĩnh vực 2"],
+
+  "personality_traits": ["tính cách 1", "tính cách 2",..],
+
+  "domain_expertise": ["lĩnh vực 1", "lĩnh vực 2",....],
+
   "language_style": "cách tôi giao tiếp",
+
   "problem_solving_approach": "cách tôi giải quyết vấn đề",
-  "key_patterns": ["pattern 1", "pattern 2"],
+
+  "key_patterns": ["pattern 1", "pattern 2",...],
+
   "summary": "tóm tắt hồ sơ tư duy"
+
 }
 
-Prompt của tôi:
----
-{dán prompt của bạn vào đây}
----`;
+
+`;
 
 interface ThinkingTabProps {
   memoriesList: MemoryItem[];

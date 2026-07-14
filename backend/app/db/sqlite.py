@@ -151,7 +151,58 @@ def init_db():
         cursor.execute("SELECT embedding FROM memories LIMIT 1")
     except Exception:
         cursor.execute("ALTER TABLE memories ADD COLUMN embedding TEXT")
-    
+
+    # 7. Persistent Chat History Tables
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS chat_sessions (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        created_at REAL NOT NULL
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS chat_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        timestamp REAL NOT NULL,
+        sources TEXT,
+        focus_file_path TEXT,
+        FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages (session_id)")
+
+    # 8. Topics — hierarchical knowledge bases
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS topics (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        parent_id TEXT,
+        color TEXT DEFAULT '#6366f1',
+        icon TEXT DEFAULT '📁',
+        sort_order INTEGER DEFAULT 0,
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_topics_parent ON topics (parent_id)")
+
+    # 9. File-Topic assignments
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS file_topics (
+        file_id INTEGER NOT NULL,
+        topic_id TEXT NOT NULL,
+        assigned_at REAL NOT NULL,
+        PRIMARY KEY (file_id, topic_id),
+        FOREIGN KEY (file_id) REFERENCES files (id) ON DELETE CASCADE,
+        FOREIGN KEY (topic_id) REFERENCES topics (id) ON DELETE CASCADE
+    )
+    """)
+
     # Default settings if not exists (initialize empty list for monitored paths)
     cursor.execute("SELECT value FROM settings WHERE key = 'monitored_paths'")
     row = cursor.fetchone()

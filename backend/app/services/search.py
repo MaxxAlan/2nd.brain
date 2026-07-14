@@ -8,7 +8,7 @@ from app.services.ollama_client import LLMService
 
 class HybridSearch:
     @staticmethod
-    async def search(query: str, limit: int = 10, k: int = 60, query_vector: List[float] = None) -> List[Dict[str, Any]]:
+    async def search(query: str, limit: int = 10, k: int = 60, query_vector: List[float] = None, focus_file_path: str = None) -> List[Dict[str, Any]]:
         """
         Performs Graph-Augmented Hybrid Search (G-RAG) using RRF and Spread Activation.
         Combines SQLite FTS5 (Keyword), LanceDB (Semantic) and Graph activations.
@@ -17,6 +17,13 @@ class HybridSearch:
             return []
             
         conn = get_db_connection()
+        
+        # Check if we should focus on a specific file path
+        focused_file_id = None
+        if focus_file_path:
+            row = conn.execute("SELECT id FROM files WHERE path = ?", (focus_file_path,)).fetchone()
+            if row:
+                focused_file_id = row["id"]
         
         # 0. G-RAG: Entity Extraction
         all_nodes = conn.execute("SELECT id, label, type, parent_id FROM nodes").fetchall()
@@ -29,10 +36,17 @@ class HybridSearch:
                 
         # 0b. G-RAG: Spread Activation
         graph_file_activations = {}
-        if matched_node_ids:
+        
+        # Always seed spread activation with user profile node to personalise search context
+        seed_nodes = list(matched_node_ids)
+        user_node_exists = conn.execute("SELECT 1 FROM nodes WHERE id = ?", ("user:profile",)).fetchone()
+        if user_node_exists:
+            seed_nodes.append("user:profile")
+ 
+        if seed_nodes:
             try:
                 from app.core.neuron_network import NeuronNetwork
-                activated = NeuronNetwork.activate(matched_node_ids, intensity=1.0)
+                activated = NeuronNetwork.activate(seed_nodes, intensity=1.0)
                 for item in activated:
                     nid = item["id"]
                     activation = item["activation"]
@@ -42,7 +56,9 @@ class HybridSearch:
                         row = conn.execute("SELECT id FROM files WHERE path = ?", (file_path,)).fetchone()
                         if row:
                             fid = row["id"]
-                            graph_file_activations[fid] = max(graph_file_activations.get(fid, 0.0), activation)
+                            # If we are focused on a specific file, only keep activations for that file
+                            if focused_file_id is None or fid == focused_file_id:
+                                graph_file_activations[fid] = max(graph_file_activations.get(fid, 0.0), activation)
                     else:
                         p_row = conn.execute("SELECT parent_id FROM nodes WHERE id = ?", (nid,)).fetchone()
                         if p_row and p_row["parent_id"] and p_row["parent_id"].startswith("file:"):
@@ -50,17 +66,20 @@ class HybridSearch:
                             row = conn.execute("SELECT id FROM files WHERE path = ?", (file_path,)).fetchone()
                             if row:
                                 fid = row["id"]
-                                graph_file_activations[fid] = max(graph_file_activations.get(fid, 0.0), activation * 0.9)
+                                if focused_file_id is None or fid == focused_file_id:
+                                    graph_file_activations[fid] = max(graph_file_activations.get(fid, 0.0), activation * 0.9)
             except Exception as e:
                 print(f"Error running G-RAG Spread Activation: {str(e)}")
             
         # 1. Fetch Keyword results (FTS5)
-        keyword_results = SQLiteDB.keyword_search(query, limit=50)
+        keyword_results = SQLiteDB.keyword_search(query, limit=50, file_id=focused_file_id)
         
         # 2. Fetch Semantic results (Vector)
         if query_vector is None:
             query_vector = await LLMService.get_embedding(query)
-        vector_results = VectorDB.search_similarity(query_vector, limit=50)
+            
+        vector_where = f"file_id = {focused_file_id}" if focused_file_id is not None else None
+        vector_results = VectorDB.search_similarity(query_vector, limit=50, where=vector_where)
         
         # 3. Perform Reciprocal Rank Fusion (RRF) with Graph score boost
         rrf_scores = {}
@@ -203,6 +222,5 @@ class HybridSearch:
                     break
                     
         top_results.extend(enriched_chunks)
-        conn.close()
         
         return top_results

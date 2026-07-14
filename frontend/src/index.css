@@ -86,6 +86,37 @@ body {
   height: 100%;
   flex-shrink: 0;
   z-index: 10;
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.sidebar.collapsed {
+  width: 72px;
+}
+
+.sidebar.collapsed .logo-text,
+.sidebar.collapsed .menu-item span,
+.sidebar.collapsed .sidebar-footer span {
+  display: none !important;
+}
+
+.sidebar.collapsed .sidebar-header {
+  padding: 24px 12px;
+  justify-content: center;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sidebar.collapsed .logo-img {
+  margin-right: 0 !important;
+}
+
+.sidebar.collapsed .menu-item {
+  padding: 12px;
+  justify-content: center;
+}
+
+.sidebar.collapsed .sidebar-menu {
+  padding: 24px 8px;
 }
 
 .sidebar-header {

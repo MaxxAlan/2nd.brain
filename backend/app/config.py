@@ -25,6 +25,9 @@ class Settings(BaseSettings):
     SEMANTIC_LINK_THRESHOLD: float = 0.65
     SEMANTIC_LINK_MAX: int = 5
 
+    # Tier 5 Knowledge Base output
+    KB_OUTPUT_DIR: Path = BASE_DIR / "data" / "subjectXknowledgeBase"
+
     # API key (optional for cloud LLMs like Gemini)
     GEMINI_API_KEY: str = ""
     

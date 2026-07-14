@@ -65,6 +65,13 @@ class ReasoningEngine:
         insights = []
 
         try:
+            # 0. EVOLVE USER MODEL: Analyze chat logs & click patterns to update profile and graph connections
+            try:
+                from app.services.user_model import UserModel
+                await UserModel.evolve_profile()
+            except Exception as ue:
+                activity_logger.error("reasoning", f"User Model Evolution failed during reasoning cycle: {str(ue)}")
+
             # 1. OBSERVE: Find concept clusters
             clusters = ReasoningEngine._find_concept_clusters()
             for cluster in clusters[:2]:

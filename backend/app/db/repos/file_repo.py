@@ -107,35 +107,57 @@ class FileRepo:
             return -1
 
     @staticmethod
-    def keyword_search(query_str: str, limit: int = 20) -> List[Dict[str, Any]]:
+    def keyword_search(query_str: str, limit: int = 20, file_id: Optional[int] = None) -> List[Dict[str, Any]]:
         conn = get_db_connection()
         sanitized = re.sub(r'[^\w\s]', ' ', query_str).strip()
         if not sanitized:
             return []
 
         try:
-            rows = conn.execute("""
-                SELECT 
-                    f.path, f.filename, c.file_id, c.chunk_index, c.content, fts.rank
-                FROM chunks_fts fts
-                JOIN chunks c ON fts.chunk_id = c.id
-                JOIN files f ON c.file_id = f.id
-                WHERE chunks_fts MATCH ?
-                ORDER BY rank
-                LIMIT ?
-            """, (sanitized, limit)).fetchall()
+            if file_id is not None:
+                rows = conn.execute("""
+                    SELECT 
+                        f.path, f.filename, c.file_id, c.chunk_index, c.content, fts.rank
+                    FROM chunks_fts fts
+                    JOIN chunks c ON fts.chunk_id = c.id
+                    JOIN files f ON c.file_id = f.id
+                    WHERE chunks_fts MATCH ? AND c.file_id = ?
+                    ORDER BY rank
+                    LIMIT ?
+                """, (sanitized, file_id, limit)).fetchall()
+            else:
+                rows = conn.execute("""
+                    SELECT 
+                        f.path, f.filename, c.file_id, c.chunk_index, c.content, fts.rank
+                    FROM chunks_fts fts
+                    JOIN chunks c ON fts.chunk_id = c.id
+                    JOIN files f ON c.file_id = f.id
+                    WHERE chunks_fts MATCH ?
+                    ORDER BY rank
+                    LIMIT ?
+                """, (sanitized, limit)).fetchall()
             return [dict(r) for r in rows]
         except Exception as e:
             print(f"FTS Search error: {str(e)}. Falling back to LIKE query.")
             like_query = f"%{query_str}%"
-            rows = conn.execute("""
-                SELECT 
-                    f.path, f.filename, c.file_id, c.chunk_index, c.content, 0 as rank
-                FROM chunks c
-                JOIN files f ON c.file_id = f.id
-                WHERE c.content LIKE ?
-                LIMIT ?
-            """, (like_query, limit)).fetchall()
+            if file_id is not None:
+                rows = conn.execute("""
+                    SELECT 
+                        f.path, f.filename, c.file_id, c.chunk_index, c.content, 0 as rank
+                    FROM chunks c
+                    JOIN files f ON c.file_id = f.id
+                    WHERE c.content LIKE ? AND c.file_id = ?
+                    LIMIT ?
+                """, (like_query, file_id, limit)).fetchall()
+            else:
+                rows = conn.execute("""
+                    SELECT 
+                        f.path, f.filename, c.file_id, c.chunk_index, c.content, 0 as rank
+                    FROM chunks c
+                    JOIN files f ON c.file_id = f.id
+                    WHERE c.content LIKE ?
+                    LIMIT ?
+                """, (like_query, limit)).fetchall()
         return [dict(r) for r in rows]
 
     @staticmethod

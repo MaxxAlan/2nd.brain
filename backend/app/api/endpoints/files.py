@@ -1,5 +1,5 @@
 import asyncio
-from fastapi import APIRouter, HTTPException, BackgroundTasks
+from fastapi import APIRouter, HTTPException, BackgroundTasks, UploadFile, File
 from pydantic import BaseModel
 from typing import List, Optional
 from app.db.sqlite import SQLiteDB, get_db_connection
@@ -123,3 +123,60 @@ def save_settings(payload: SettingsModel):
     if payload.search_limit is not None:
         SQLiteDB.set_setting("search_limit", str(payload.search_limit))
     return {"status": "success", "message": "Settings saved successfully."}
+
+
+@router.post("/upload")
+async def upload_file(file: UploadFile = File(...)):
+    """Uploads a file to monitored uploads/ folder and indexes it immediately."""
+    import shutil
+    from pathlib import Path
+    from app.config import settings
+    from app.core.indexer import index_file_3tier
+
+    # 1. Define upload folder in sandbox DATA_DIR / "uploads"
+    upload_dir = settings.DATA_DIR / "uploads"
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    
+    # 2. Save the uploaded file
+    file_path = upload_dir / file.filename
+    try:
+        with open(file_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+    except Exception as e:
+        activity_logger.error("files", f"Failed to save uploaded file: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Failed to save file: {str(e)}")
+        
+    # 3. Add uploads folder to monitored paths automatically if not present
+    upload_dir_posix = str(upload_dir.resolve().as_posix())
+    monitored = SQLiteDB.get_monitored_paths()
+    if upload_dir_posix not in monitored:
+        SQLiteDB.add_monitored_path(upload_dir_posix)
+        activity_logger.info("files", f"Auto-added uploads directory to monitored paths: {upload_dir_posix}")
+        
+    # 4. Check if already indexed — skip re-indexing
+    posix_path = str(file_path.resolve().as_posix())
+    existing = SQLiteDB.get_file_by_path(posix_path)
+    if existing:
+        activity_logger.info("files", f"Uploaded file already indexed, skipping: {file.filename}")
+        return {
+            "status": "success",
+            "file_path": posix_path,
+            "indexing_result": {"status": "skipped", "reason": "already_indexed"}
+        }
+
+    # 5. Trigger indexing on the uploaded file immediately
+    try:
+        result = await index_file_3tier(file_path)
+        activity_logger.info("files", f"Uploaded and indexed file: {file.filename}")
+        return {
+            "status": "success",
+            "file_path": posix_path,
+            "indexing_result": result
+        }
+    except Exception as e:
+        activity_logger.error("files", f"Uploaded file indexing failed: {str(e)}")
+        return {
+            "status": "partial_success",
+            "message": f"File uploaded but indexing failed: {str(e)}",
+            "file_path": posix_path
+        }

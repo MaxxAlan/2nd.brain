@@ -46,8 +46,11 @@ class DocumentParser:
                 result["metadata"].update(video_meta)
 
             elif ext in _IMAGE_EXTS:
-                result["text"], img_meta = DocumentParser._parse_image(file_path)
+                img_text, img_meta, img_nodes, img_edges = DocumentParser._parse_image(file_path)
+                result["text"] = img_text
                 result["metadata"].update(img_meta)
+                result["graph_nodes"].extend(img_nodes)
+                result["graph_edges"].extend(img_edges)
                 
             elif ext in [".txt", ".md", ".json", ".csv", ".html", ".xml", ".yaml", ".yml", ".ini", ".conf"]:
                 result["text"] = DocumentParser._parse_text(file_path)
@@ -261,42 +264,92 @@ class DocumentParser:
         except Exception:
             pass
 
-        # 2. Ollama Vision description (optional — graceful fallback)
+        # 2. Image Vision Description (Local Ollama with Gemini Cloud fallback - Sync)
+        description = None
         try:
-            import httpx
-            import base64
-            from app.config import settings
-            # Check if Ollama is online and has a vision model
-            with httpx.Client(timeout=2.0) as client:
-                tags_resp = client.get(f"{settings.OLLAMA_HOST}/api/tags")
-                if tags_resp.status_code == 200:
-                    models = [m["name"] for m in tags_resp.json().get("models", [])]
-                    vision_model = None
-                    for m in models:
-                        if any(v in m.lower() for v in ("llava", "bakllava", "moondream", "minicpm-v")):
-                            vision_model = m
-                            break
-                    if vision_model:
-                        img_bytes = file_path.read_bytes()
-                        img_b64 = base64.b64encode(img_bytes).decode("utf-8")
-                        resp = client.post(
-                            f"{settings.OLLAMA_HOST}/api/generate",
-                            json={
-                                "model": vision_model,
-                                "prompt": "Describe this image in detail. Include text visible in the image, objects, colors, layout, and context.",
-                                "images": [img_b64],
-                                "stream": False,
-                            },
-                            timeout=60.0,
-                        )
-                        if resp.status_code == 200:
-                            description = resp.json().get("response", "").strip()
-                            if description:
-                                text_parts.append(f"\n## AI Description\n{description}")
-        except Exception:
-            pass  # Vision is optional — EXIF alone is enough for indexing
+            from app.services.ollama_client import LLMService
+            img_bytes = file_path.read_bytes()
+            mime_type = f"image/{file_path.suffix.lower().replace('.', '')}"
+            
+            description = LLMService.describe_image_sync(img_bytes, mime_type)
+            if description:
+                text_parts.append(f"\n## AI Description\n{description}")
+        except Exception as e:
+            print(f"[parser] Vision description failed: {e}")
 
-        return "\n\n".join(text_parts), meta
+        # 3. Diagram-to-Knowledge Graph (Task H3)
+        nodes = []
+        edges = []
+        try:
+            is_diagram = False
+            if description:
+                desc_lower = description.lower()
+                diagram_keywords = ("diagram", "flowchart", "architecture", "graph", "schema", "chart", "flow", "sơ đồ", "bản đồ", "kiến trúc", "quy trình")
+                if any(kw in desc_lower for kw in diagram_keywords):
+                    is_diagram = True
+            
+            if is_diagram:
+                from app.services.ollama_client import LLMService
+                print(f"[parser] Diagram detected in {file_path.name}. Extracting structural entities...")
+                diagram_data = LLMService.extract_diagram_graph_sync(img_bytes, mime_type)
+                
+                raw_nodes = diagram_data.get("nodes", [])
+                raw_edges = diagram_data.get("edges", [])
+                
+                if raw_nodes:
+                    file_node_id = f"file:{file_path.resolve().as_posix()}"
+                    
+                    # Convert nodes to standard format
+                    for node in raw_nodes:
+                        node_id = node.get("id")
+                        node_label = node.get("label") or node_id
+                        node_type = node.get("type") or "diagram_entity"
+                        
+                        if node_id:
+                            # Clean node ID
+                            cleaned_id = re.sub(r'[^a-zA-Z0-9_]', '_', node_id.lower().strip())
+                            cleaned_node_id = f"entity:{cleaned_id}"
+                            
+                            # Add node
+                            nodes.append({
+                                "id": cleaned_node_id,
+                                "type": node_type,
+                                "label": node_label,
+                                "properties": {"extracted_from_diagram": file_path.name}
+                            })
+                            
+                            # Link to the original file parent node with "depicts" edge
+                            edges.append({
+                                "source": file_node_id,
+                                "target": cleaned_node_id,
+                                "type": "depicts"
+                            })
+                            
+                    # Convert edges to standard format
+                    for edge in raw_edges:
+                        source_id = edge.get("source")
+                        target_id = edge.get("target")
+                        rel_type = edge.get("type") or "connects"
+                        
+                        if source_id and target_id:
+                            cleaned_source = f"entity:{re.sub(r'[^a-zA-Z0-9_]', '_', source_id.lower().strip())}"
+                            cleaned_target = f"entity:{re.sub(r'[^a-zA-Z0-9_]', '_', target_id.lower().strip())}"
+                            
+                            edges.append({
+                                "source": cleaned_source,
+                                "target": cleaned_target,
+                                "type": rel_type
+                            })
+                            
+                    print(f"[parser] Extracted {len(nodes)} entities and {len(edges)} relations from diagram.")
+                    
+                    # Append description text parts for FTS indexing
+                    text_parts.append("\n## Extracted Diagram Entities\n" + "\n".join(f"- {n['label']} ({n['type']})" for n in nodes))
+                    text_parts.append("\n## Extracted Diagram Connections\n" + "\n".join(f"- {e['source'].replace('entity:', '')} --[{e['type']}]--> {e['target'].replace('entity:', '')}" for e in edges if e['type'] != "depicts"))
+        except Exception as e:
+            print(f"[parser] Diagram extraction failed: {e}")
+
+        return "\n\n".join(text_parts), meta, nodes, edges
 
     @staticmethod
     def _parse_legacy_office(file_path: Path) -> str:

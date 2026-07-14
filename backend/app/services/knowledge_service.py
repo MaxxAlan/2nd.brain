@@ -8,6 +8,7 @@ This is the "nhạc trưởng" (conductor) that connects all features together:
 - reflect(): Autonomous reasoning — find patterns, generate insights
 """
 import asyncio
+import json
 import time
 from pathlib import Path
 from typing import Dict, Any, List, Optional
@@ -25,11 +26,14 @@ from app.core.logger import activity_logger
 class QueryContext:
     """Context for a knowledge query — carries all relevant info."""
     def __init__(self, question: str, use_cloud: bool = False,
-                 system_prompt: str = None, limit: int = 10):
+                 system_prompt: str = None, limit: int = 10,
+                 focus_file_path: str = None, chat_context: str = None):
         self.question = question
         self.use_cloud = use_cloud
         self.system_prompt = system_prompt
         self.limit = limit
+        self.focus_file_path = focus_file_path
+        self.chat_context = chat_context
         self.query_vector: Optional[List[float]] = None
 
 
@@ -73,14 +77,23 @@ class KnowledgeService:
 
         ollama_status = await LLMService.verify_ollama_status()
         available_models = ollama_status.get("models", [])
-        routing["model"] = get_best_model(ctx.question, available_models)
+        
+        if ctx.use_cloud:
+            from app.services.ollama_client import _get_gemini_keys, _gemini_model
+            if _get_gemini_keys():
+                routing["model"] = f"{_gemini_model} (cloud)"
+            else:
+                routing["model"] = get_best_model(ctx.question, available_models) + " (local fallback - no keys)"
+        else:
+            routing["model"] = get_best_model(ctx.question, available_models)
 
         # 1. Generate query vector once (reused by search + memory)
         ctx.query_vector = await LLMService.get_embedding(ctx.question)
 
         # 2. Retrieve relevant chunks (G-RAG: keyword + vector + graph)
         search_results = await HybridSearch.search(
-            ctx.question, limit=ctx.limit, query_vector=ctx.query_vector
+            ctx.question, limit=ctx.limit, query_vector=ctx.query_vector,
+            focus_file_path=ctx.focus_file_path
         )
 
         # 3. Retrieve relevant memories (semantic)
@@ -97,6 +110,13 @@ class KnowledgeService:
         # 5. Concept boost: find concepts matching query, boost related files
         concept_matches = KnowledgeService._find_concept_matches(ctx.question)
 
+        # Fetch evolved User Profile properties (style, decisions)
+        try:
+            from app.services.user_model import UserModel
+            user_profile = UserModel.get_or_create_user_node()
+        except Exception:
+            user_profile = None
+
         # 6. Build prompt
         context_str = KnowledgeService._format_search_context(search_results)
         memories_str = KnowledgeService._format_memories(user_memories)
@@ -108,7 +128,9 @@ class KnowledgeService:
         unique_files = {r["filename"] for r in search_results if r.get("filename")}
         suggest_synthesis = len(unique_files) >= 3
 
-        sys_prompt = ctx.system_prompt or KnowledgeService._default_system_prompt(profiles_str, suggest_synthesis=suggest_synthesis)
+        sys_prompt = ctx.system_prompt or KnowledgeService._default_system_prompt(
+            profiles_str, suggest_synthesis=suggest_synthesis, user_profile=user_profile
+        )
 
         user_prompt = ""
         if memories_str:
@@ -121,8 +143,10 @@ class KnowledgeService:
             user_prompt += f"=== RELATED CONCEPTS ===\n{concept_matches}\n\n"
 
         # Task M2: Inject Conversation Memory Chain
-        from app.core.conversation_memory import ConversationMemory
-        chat_context = ConversationMemory.get_context_string()
+        chat_context = ctx.chat_context
+        if chat_context is None:
+            from app.core.conversation_memory import ConversationMemory
+            chat_context = ConversationMemory.get_context_string()
         if chat_context:
             user_prompt += f"{chat_context}\n\n"
 
@@ -137,7 +161,19 @@ class KnowledgeService:
         )
 
         # Update Conversation Memory Chain
+        from app.core.conversation_memory import ConversationMemory
         ConversationMemory.add_interaction(ctx.question, answer)
+
+        # Persist chat turn to DB for long-term user model evolution
+        try:
+            await MemoryRepo.add_memory(
+                "chat_turn",
+                ctx.question,
+                json.dumps({"question": ctx.question, "answer": answer}, ensure_ascii=False),
+                generate_embedding=True
+            )
+        except Exception as e:
+            activity_logger.error("memory", f"Failed to persist chat turn: {str(e)}")
 
         # 8. Record access for temporal scoring
         accessed_file_ids = {r["file_id"] for r in search_results if r.get("file_id")}
@@ -261,7 +297,7 @@ class KnowledgeService:
         ])
 
     @staticmethod
-    def _default_system_prompt(profiles_str: str = "", suggest_synthesis: bool = False) -> str:
+    def _default_system_prompt(profiles_str: str = "", suggest_synthesis: bool = False, user_profile: dict = None) -> str:
         prompt = (
             "Bạn là trợ lý tri thức cá nhân (2nd.brain). "
             "Ngôn ngữ giao tiếp chính: Tiếng Việt.\n\n"
@@ -287,4 +323,14 @@ class KnowledgeService:
                 f"{profiles_str}\n"
                 "→ Điều chỉnh góc độ, giọng văn theo các đặc điểm trên."
             )
+        if user_profile:
+            learning_style = user_profile.get("learning_style", "")
+            decision_patterns = user_profile.get("decision_patterns", "")
+            if learning_style or decision_patterns:
+                prompt += "\n\nHỒ SƠ & THÓI QUEN CỦA NGƯỜI DÙNG (USER PROFILE):"
+                if learning_style:
+                    prompt += f"\n- Phong cách học tập/làm việc: {learning_style}"
+                if decision_patterns:
+                    prompt += f"\n- Tiêu chí ra quyết định: {decision_patterns}"
+                prompt += "\n→ Hãy điều chỉnh câu trả lời của bạn cho phù hợp tối đa với phong cách học tập và thói quen ra quyết định nêu trên."
         return prompt

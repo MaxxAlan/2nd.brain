@@ -36,15 +36,15 @@ _Phù hợp cho các model mạnh tầm trung (như Sonnet, Pro, 32B-70B params)
 
 _Phù hợp cho các model mạnh nhất (như Opus, GPT-4o, Claude 3.5 Sonnet). Đòi hỏi thiết kế logic, prompt engineering phức tạp và thay đổi schema._
 
-- [ ] **Task H1**: User Model Evolution - AI học hỏi từ người dùng (Phase 2B)
+- [x] **Task H1**: User Model Evolution - AI học hỏi từ người dùng (Phase 2B)
   - **Mô tả**: Tạo class `UserModel` trong `user_model.py`. Phân tích thói quen (topics, learning style, decision patterns) từ lịch sử chat/click và cập nhật hồ sơ người dùng định kỳ.
   - **Files**: `user_model.py`, `reasoning_engine.py` (tích hợp), Database schema (để lưu User Profile).
 
-- [ ] **Task H2**: Image Understanding Pipeline (Phase 3A)
+- [x] **Task H2**: Image Understanding Pipeline (Phase 3A)
   - **Mô tả**: Xây dựng pipeline xử lý ảnh. Khi index ảnh, gọi model vision (như moondream/llava cục bộ) để mô tả ảnh -> chuyển thành text embedding lưu vào LanceDB. Cần update Frontend upload.
   - **Files**: `indexer.py`, thư viện OCR/Vision, Frontend upload API.
 
-- [ ] **Task H3**: Diagram-to-Knowledge Graph (Phase 3B)
+- [x] **Task H3**: Diagram-to-Knowledge Graph (Phase 3B)
   - **Mô tả**: Trích xuất thực thể (entities) và liên kết (relationships) từ sơ đồ flowchart/kiến trúc (hình ảnh) để bơm trực tiếp vào Knowledge Graph (nodes/edges).
   - **Files**: `indexer.py`, `graph_repo.py`, AI Prompt cho Vision.
 

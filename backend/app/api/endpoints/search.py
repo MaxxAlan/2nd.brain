@@ -18,6 +18,7 @@ class QAQuery(BaseModel):
     limit: Optional[int] = None
     use_cloud: Optional[bool] = False
     system_prompt: Optional[str] = None
+    focus_file_path: Optional[str] = None
 
 @router.post("")
 async def search_endpoint(payload: SearchQuery):
@@ -39,7 +40,8 @@ async def qa_endpoint(payload: QAQuery):
             question=payload.query,
             use_cloud=payload.use_cloud,
             system_prompt=payload.system_prompt,
-            limit=limit_val
+            limit=limit_val,
+            focus_file_path=payload.focus_file_path
         )
         result = await KnowledgeService.query(ctx)
         return result

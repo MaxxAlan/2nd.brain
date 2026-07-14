@@ -37,6 +37,8 @@ export interface GraphNode {
   id: string;
   type: string;
   label: string;
+  parent_id?: string | null;
+  depth?: number;
   properties?: Record<string, any>;
   x?: number;
   y?: number;
@@ -48,6 +50,21 @@ export interface GraphEdge {
   source: string;
   target: string;
   type: string;
+  weight?: number;
+}
+
+export interface Topic {
+  id: string;
+  name: string;
+  description: string;
+  parent_id: string | null;
+  color: string;
+  icon: string;
+  sort_order: number;
+  created_at: number;
+  updated_at: number;
+  file_count: number;
+  children: Topic[];
 }
 
 export interface MemoryItem {
@@ -97,6 +114,8 @@ export interface IndexingState {
   current_file: string;
   errors: number;
   elapsed: number;
+  files_in_db?: number;
+  stale_removed?: number;
 }
 
 export function formatBytes(bytes: number) {

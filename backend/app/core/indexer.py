@@ -21,6 +21,9 @@ from app.services.ollama_client import LLMService
 from app.core.logger import activity_logger
 from app.config import settings
 
+# T5 re-export for convenience
+from app.core.tier5_topics import tier5_generate_topics
+
 # Files currently being indexed — watcher skips these
 _indexing_lock: Set[str] = set()
 
@@ -332,6 +335,38 @@ async def _do_index(file_path: Path, posix_path: str, filename: str, start: floa
     }
 
 
+def cleanup_stale_files() -> int:
+    """Remove DB entries for files that no longer exist on disk. Returns count removed."""
+    from app.db.connection import get_db_connection
+    from app.db.vector import VectorDB
+    conn = get_db_connection()
+    rows = conn.execute("SELECT id, path FROM files").fetchall()
+    removed = 0
+    for row in rows:
+        # Convert posix path back to Windows path for existence check
+        try:
+            disk_path = Path(row["path"].replace("/", "\\"))
+            if not disk_path.exists():
+                # Remove file + chunks + FTS + vectors + graph edges
+                conn.execute("DELETE FROM chunks WHERE file_id = ?", (row["id"],))
+                conn.execute("DELETE FROM chunks_fts WHERE chunk_id IN (SELECT id FROM chunks WHERE file_id = ?)", (row["id"],))
+                conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
+                node_id = f"file:{row['path']}"
+                conn.execute("DELETE FROM edges WHERE source = ? OR target = ?", (node_id, node_id))
+                conn.execute("DELETE FROM nodes WHERE id = ?", (node_id,))
+                try:
+                    VectorDB.delete_chunks_by_file_id(row["id"])
+                except Exception:
+                    pass
+                removed += 1
+        except Exception:
+            pass
+    if removed:
+        conn.commit()
+        print(f"[CLEANUP] Removed {removed} stale files from DB")
+    return removed
+
+
 class IndexingState:
     """Global state for indexing progress."""
     def __init__(self):
@@ -415,18 +450,30 @@ async def index_all(paths: list[str] = None):
                 print(f"[INDEX-ALL] Error: {fp.name}: {e}")
             await asyncio.sleep(0)  # yield to event loop
 
+        # Cleanup: remove DB entries for files no longer on disk
+        stale_count = cleanup_stale_files()
+        if stale_count:
+            print(f"[CLEANUP] Removed {stale_count} stale DB entries")
+
         indexing_state.done = len(all_files)
     finally:
         indexing_state.running = False
 
+    # Count total files in DB after indexing
+    from app.db.connection import get_db_connection
+    db_total = get_db_connection().execute("SELECT COUNT(*) FROM files").fetchone()[0]
+
     return {
         "status": "completed",
+        "files_scanned": len(all_files),
+        "files_in_db": db_total,
+        "stale_removed": stale_count if 'stale_count' in dir() else 0,
         **indexing_state.snapshot()
     }
 
 
 async def summarize_all():
-    """Manual Tier 4: AI Summarize All files. Generates AI summary for all indexed files."""
+    """Tier 4: AI Summarize All files. Manual trigger. Generates AI summary for all indexed files."""
     if indexing_state.running:
         return {"status": "already_running", **indexing_state.snapshot()}
 
