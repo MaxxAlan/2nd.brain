@@ -8,7 +8,7 @@ from app.db.connection import get_db_connection
 from app.core.logger import activity_logger
 from app.config import settings
 
-KB_DIR = settings.BASE_DIR / "data" / "subjectXknowledgeBase"
+KB_DIR = settings.KB_OUTPUT_DIR
 
 
 def _gather_all_indexed_files() -> List[Dict[str, Any]]:
@@ -56,7 +56,7 @@ def _gather_all_indexed_files() -> List[Dict[str, Any]]:
     return result
 
 
-def _build_file_catalog(files: List[Dict[str, Any]], max_chars: int = 40000) -> str:
+def _build_file_catalog(files: List[Dict[str, Any]], max_chars: int = 15000) -> str:
     """Build a compact catalog string for LLM consumption."""
     lines = []
     total = 0

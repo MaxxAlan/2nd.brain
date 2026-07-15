@@ -1,4 +1,5 @@
 import asyncio
+import os
 from fastapi import APIRouter, HTTPException, BackgroundTasks, UploadFile, File
 from pydantic import BaseModel
 from typing import List, Optional
@@ -39,6 +40,10 @@ async def remove_monitored_path(payload: PathModel):
     paths = SQLiteDB.remove_monitored_path(path)
     activity_logger.info("files", f"Removed monitored path: {path}")
     
+    # Immediately clean up files from unmonitored paths
+    from app.core.indexer import cleanup_stale_files
+    cleanup_stale_files()
+    
     # Restart watcher with new paths if active
     if watcher_instance:
         loop = asyncio.get_running_loop()
@@ -62,6 +67,9 @@ def trigger_scan(background_tasks: BackgroundTasks):
 
 @router.get("/list")
 def list_indexed_files():
+    from app.core.indexer import cleanup_stale_files
+    cleanup_stale_files()
+    
     conn = get_db_connection()
     rows = conn.execute("""
         SELECT id, path, filename, extension, size_bytes, datetime(last_modified, 'unixepoch', 'localtime') as last_modified, datetime(indexed_at, 'unixepoch', 'localtime') as indexed_at, summary 
@@ -80,6 +88,14 @@ class SettingsModel(BaseModel):
     chunk_overlap: Optional[int] = None
     rag_limit: Optional[int] = None
     search_limit: Optional[int] = None
+    active_llm_provider: Optional[str] = None
+    active_llm_model: Optional[str] = None
+    openrouter_api_key: Optional[str] = None
+    groq_api_key: Optional[str] = None
+    github_token: Optional[str] = None
+    cloudflare_token: Optional[str] = None
+    cloudflare_account_id: Optional[str] = None
+    cerebras_api_key: Optional[str] = None
 
 @router.get("/settings")
 def get_settings():
@@ -93,6 +109,19 @@ def get_settings():
     ollama_llm = SQLiteDB.get_setting("ollama_llm_model", "").strip() or default_settings.OLLAMA_LLM_MODEL
     ollama_embed = SQLiteDB.get_setting("ollama_embed_model", "").strip() or default_settings.OLLAMA_EMBED_MODEL
 
+    # Fallback to .env configs if SQLite is empty for Cloudflare and Cerebras
+    cf_token = SQLiteDB.get_setting("cloudflare_token", "").strip()
+    if not cf_token:
+        cf_token = os.environ.get("CLAUDE_FLARE_WORKER_AI_API_KEY", "").strip()
+        
+    cf_acc_id = SQLiteDB.get_setting("cloudflare_account_id", "").strip()
+    if not cf_acc_id:
+        cf_acc_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "").strip()
+
+    cerebras_key = SQLiteDB.get_setting("cerebras_api_key", "").strip()
+    if not cerebras_key:
+        cerebras_key = os.environ.get("CEREBRAS_API_KEY", "").strip()
+
     return {
         "gemini_api_key": gemini_key,
         "gemini_api_keys": gemini_keys,
@@ -102,6 +131,14 @@ def get_settings():
         "chunk_overlap": int(SQLiteDB.get_setting("chunk_overlap", "100")),
         "rag_limit": int(SQLiteDB.get_setting("rag_limit", "5")),
         "search_limit": int(SQLiteDB.get_setting("search_limit", "10")),
+        "active_llm_provider": SQLiteDB.get_setting("active_llm_provider", "ollama").strip(),
+        "active_llm_model": SQLiteDB.get_setting("active_llm_model", "").strip(),
+        "openrouter_api_key": SQLiteDB.get_setting("openrouter_api_key", "").strip(),
+        "groq_api_key": SQLiteDB.get_setting("groq_api_key", "").strip(),
+        "github_token": SQLiteDB.get_setting("github_token", "").strip(),
+        "cloudflare_token": cf_token,
+        "cloudflare_account_id": cf_acc_id,
+        "cerebras_api_key": cerebras_key,
     }
 
 @router.post("/settings")
@@ -122,6 +159,22 @@ def save_settings(payload: SettingsModel):
         SQLiteDB.set_setting("rag_limit", str(payload.rag_limit))
     if payload.search_limit is not None:
         SQLiteDB.set_setting("search_limit", str(payload.search_limit))
+    if payload.active_llm_provider is not None:
+        SQLiteDB.set_setting("active_llm_provider", payload.active_llm_provider.strip())
+    if payload.active_llm_model is not None:
+        SQLiteDB.set_setting("active_llm_model", payload.active_llm_model.strip())
+    if payload.openrouter_api_key is not None:
+        SQLiteDB.set_setting("openrouter_api_key", payload.openrouter_api_key.strip())
+    if payload.groq_api_key is not None:
+        SQLiteDB.set_setting("groq_api_key", payload.groq_api_key.strip())
+    if payload.github_token is not None:
+        SQLiteDB.set_setting("github_token", payload.github_token.strip())
+    if payload.cloudflare_token is not None:
+        SQLiteDB.set_setting("cloudflare_token", payload.cloudflare_token.strip())
+    if payload.cloudflare_account_id is not None:
+        SQLiteDB.set_setting("cloudflare_account_id", payload.cloudflare_account_id.strip())
+    if payload.cerebras_api_key is not None:
+        SQLiteDB.set_setting("cerebras_api_key", payload.cerebras_api_key.strip())
     return {"status": "success", "message": "Settings saved successfully."}
 
 

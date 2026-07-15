@@ -3,6 +3,7 @@ import httpx
 from typing import List, Dict, Any, Optional
 from app.config import settings
 from app.db.sqlite import SQLiteDB
+from app.services.llm_providers import get_provider
 
 # Key rotation state
 _gemini_key_index = 0
@@ -106,55 +107,36 @@ class LLMService:
         model_override: str = None,
     ) -> str:
         """
-        Generates text completion. Uses local Ollama by default.
-        Gemini Cloud only if use_cloud=True AND key is available AND quota OK.
+        Generates text completion. Uses the configured active LLM provider.
+        If the active provider fails, it falls back to local Ollama.
         """
-        # 1. Cloud (Gemini) with key rotation — ONLY when explicitly requested
-        if use_cloud:
-            keys = _get_gemini_keys()
-            if keys:
-                result = await _call_gemini(prompt, system_prompt, keys)
-                if result:
-                    return result
-                print("Gemini: All keys exhausted, falling back to local Ollama.")
-            else:
-                print("Gemini: No API keys configured.")
-
-        # 2. Local LLM (Ollama) - uses router-selected model
-        llm_model = model_override or SQLiteDB.get_setting("ollama_llm_model", "").strip() or settings.OLLAMA_LLM_MODEL
-        url = f"{settings.OLLAMA_HOST}/api/chat"
-        payload = {
-            "model": llm_model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": prompt}
-            ],
-            "options": {
-                "temperature": 0.2,
-                "num_ctx": 8192
-            },
-            "stream": False
-        }
+        # Load active provider settings
+        provider_name = SQLiteDB.get_setting("active_llm_provider", "ollama").strip()
+        active_model = model_override or SQLiteDB.get_setting("active_llm_model", "").strip()
         
-        try:
-            async with httpx.AsyncClient(timeout=600.0) as client:
-                response = await client.post(url, json=payload)
-                if response.status_code == 200:
-                    data = response.json()
-                    content = data.get("message", {}).get("content", "")
-                    # Fix encoding issues: strip null bytes, replacement chars
-                    content = content.replace("\x00", "")
-                    content = content.replace("\ufffd", "")  # remove replacement chars
-                    content = content.strip()
-                    if not content or len(content) < 2:
-                        return "Ollama returned empty response. Model may be unloaded — try again."
-                    return content
-                else:
-                    return f"Error: Ollama returned status {response.status_code}"
-        except httpx.ReadTimeout:
-            return "Ollama đang bận (indexing/different task). Vui lòng thử lại sau hoặc chuyển sang Gemini Cloud."
-        except Exception as e:
-            return f"Error: Could not connect to local Ollama at {settings.OLLAMA_HOST}. ({str(e)})"
+        # Override to Gemini if explicitly requested (e.g. use_cloud=True) AND the active provider is Ollama
+        if use_cloud and provider_name.lower() == "ollama":
+            provider_name = "gemini"
+            active_model = "gemini-2.5-flash-lite"
+            
+        print(f"[LLMService] Routing request to: {provider_name} (Model: {active_model or 'default'})")
+        
+        # Retrieve the configured provider instance
+        provider = get_provider(provider_name)
+        result = await provider.generate(prompt, system_prompt, active_model)
+        
+        if result:
+            return result
+            
+        # Fallback to local Ollama if the active provider failed
+        if provider_name.lower() != "ollama":
+            print(f"[LLMService] Provider {provider_name} failed. Falling back to local Ollama.")
+            ollama_provider = get_provider("ollama")
+            result = await ollama_provider.generate(prompt, system_prompt, "")
+            if result:
+                return result
+                
+        return "Lỗi: Không nhận được phản hồi từ AI Provider và Local Ollama. Vui lòng kiểm tra lại cấu hình hoặc kết nối mạng."
             
     @staticmethod
     async def verify_ollama_status() -> Dict[str, Any]:

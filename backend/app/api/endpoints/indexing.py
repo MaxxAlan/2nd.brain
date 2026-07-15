@@ -45,15 +45,7 @@ async def reset_indexing():
     return {"status": "reset"}
 
 
-@router.post("/summarize-all")
-async def start_summarize_all(background_tasks: BackgroundTasks):
-    """Start manual Tier 4: AI Summarize All files in background."""
-    if indexing_state.running:
-        return {"status": "already_running", **indexing_state.snapshot()}
 
-    from app.core.indexer import summarize_all
-    background_tasks.add_task(summarize_all)
-    return {"status": "started"}
 
 
 @router.post("/extract-concepts")
@@ -79,7 +71,7 @@ async def start_concept_extraction(background_tasks: BackgroundTasks):
 
 
 @router.post("/generate-topics")
-async def start_topic_generation(background_tasks: BackgroundTasks):
+async def start_topic_generation(background_tasks: BackgroundTasks, use_cloud: bool = False):
     """Tier 5: AI reads all indexed files and generates topic clusters. Manual trigger."""
     if indexing_state.running:
         return {"status": "already_running", **indexing_state.snapshot()}
@@ -92,7 +84,7 @@ async def start_topic_generation(background_tasks: BackgroundTasks):
 
     async def _run():
         try:
-            result = await tier5_generate_topics()
+            result = await tier5_generate_topics(use_cloud=use_cloud)
         except Exception as e:
             print(f"[T5] Background error: {e}")
         finally:

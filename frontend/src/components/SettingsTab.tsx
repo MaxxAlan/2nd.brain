@@ -14,6 +14,14 @@ interface SettingsTabProps {
     chunk_overlap: number;
     rag_limit: number;
     search_limit: number;
+    active_llm_provider: string;
+    active_llm_model: string;
+    openrouter_api_key: string;
+    groq_api_key: string;
+    github_token: string;
+    cloudflare_token: string;
+    cloudflare_account_id: string;
+    cerebras_api_key: string;
   };
   setAppSettings: React.Dispatch<React.SetStateAction<{
     gemini_api_key: string;
@@ -24,6 +32,14 @@ interface SettingsTabProps {
     chunk_overlap: number;
     rag_limit: number;
     search_limit: number;
+    active_llm_provider: string;
+    active_llm_model: string;
+    openrouter_api_key: string;
+    groq_api_key: string;
+    github_token: string;
+    cloudflare_token: string;
+    cloudflare_account_id: string;
+    cerebras_api_key: string;
   }>>;
   memoriesList: MemoryItem[];
   onRefresh: () => void;
@@ -172,37 +188,156 @@ export default function SettingsTab({ appSettings, setAppSettings, memoriesList,
         </h2>
         <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
           <div>
-            <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Tên Local LLM Model (Ollama)</label>
+            <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Nhà cung cấp LLM hoạt động (LLM Provider)</label>
+            <select className="form-input" style={{ width: "100%", height: "38px" }}
+              value={appSettings.active_llm_provider}
+              onChange={(e) => setAppSettings((prev) => ({ ...prev, active_llm_provider: e.target.value }))}
+            >
+              <option value="ollama">Ollama (Local LLM)</option>
+              <option value="gemini">Google AI Studio (Gemini Cloud)</option>
+              <option value="openrouter">OpenRouter (Free Cloud Models)</option>
+              <option value="groq">Groq (Ultra-fast Llama 3.3)</option>
+              <option value="github">GitHub Models (Developer API)</option>
+              <option value="cerebras">Cerebras AI (Gemma/Llama)</option>
+              <option value="cloudflare">Cloudflare Workers AI</option>
+            </select>
+          </div>
+
+          <div>
+            <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Tên Model LLM</label>
             <input type="text" className="form-input" style={{ width: "100%" }}
-              value={appSettings.ollama_llm_model}
-              onChange={(e) => setAppSettings((prev) => ({ ...prev, ollama_llm_model: e.target.value }))}
-              placeholder="llama3.2:3b"
+              value={appSettings.active_llm_model}
+              onChange={(e) => setAppSettings((prev) => ({ ...prev, active_llm_model: e.target.value }))}
+              placeholder={
+                appSettings.active_llm_provider === "ollama" ? "llama3.2:3b (Để trống để lấy mặc định)" :
+                appSettings.active_llm_provider === "gemini" ? "gemini-2.5-flash-lite" :
+                appSettings.active_llm_provider === "openrouter" ? "meta-llama/llama-3.1-8b-instruct:free" :
+                appSettings.active_llm_provider === "groq" ? "llama-3.3-70b-versatile" :
+                appSettings.active_llm_provider === "cerebras" ? "gemma-4-31b" :
+                appSettings.active_llm_provider === "cloudflare" ? "@cf/meta/llama-3.1-8b-instruct" : "gpt-4o-mini"
+              }
             />
+            <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Định danh mô hình chính xác của nhà cung cấp. Để trống nếu muốn dùng mặc định của hệ thống.</span>
           </div>
-          <div>
-            <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Tên Embedding Model (Ollama)</label>
-            <input type="text" className="form-input" style={{ width: "100%" }}
-              value={appSettings.ollama_embed_model}
-              onChange={(e) => setAppSettings((prev) => ({ ...prev, ollama_embed_model: e.target.value }))}
-              placeholder="nomic-embed-text"
-            />
-          </div>
-          <div>
-            <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Khóa Google Gemini API đơn (Dùng dự phòng)</label>
-            <input type="password" className="form-input" style={{ width: "100%" }}
-              value={appSettings.gemini_api_key}
-              onChange={(e) => setAppSettings((prev) => ({ ...prev, gemini_api_key: e.target.value }))}
-              placeholder="AIzaSy..."
-            />
-          </div>
-          <div>
-            <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Cụm xoay vòng Khóa API Gemini (Ngăn chặn Quota limits - Ngăn cách bằng dấu phẩy)</label>
-            <textarea className="form-input" style={{ width: "100%", height: "80px", fontFamily: "var(--font-mono)", fontSize: "12px" }}
-              value={appSettings.gemini_api_keys}
-              onChange={(e) => setAppSettings((prev) => ({ ...prev, gemini_api_keys: e.target.value }))}
-              placeholder="AIzaSy1..., AIzaSy2..., AIzaSy3..."
-            />
-            <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Được sử dụng tuần tự khi gọi các tác vụ nặng tránh bị quá tải số lượng token.</span>
+
+          {appSettings.active_llm_provider === "ollama" && (
+            <>
+              <div>
+                <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Tên Local LLM Model mặc định (Ollama)</label>
+                <input type="text" className="form-input" style={{ width: "100%" }}
+                  value={appSettings.ollama_llm_model}
+                  onChange={(e) => setAppSettings((prev) => ({ ...prev, ollama_llm_model: e.target.value }))}
+                  placeholder="llama3.2:3b"
+                />
+              </div>
+              <div>
+                <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Tên Embedding Model mặc định (Ollama)</label>
+                <input type="text" className="form-input" style={{ width: "100%" }}
+                  value={appSettings.ollama_embed_model}
+                  onChange={(e) => setAppSettings((prev) => ({ ...prev, ollama_embed_model: e.target.value }))}
+                  placeholder="nomic-embed-text"
+                />
+              </div>
+            </>
+          )}
+
+          {appSettings.active_llm_provider === "gemini" && (
+            <>
+              <div>
+                <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Khóa Google Gemini API đơn</label>
+                <input type="password" className="form-input" style={{ width: "100%" }}
+                  value={appSettings.gemini_api_key}
+                  onChange={(e) => setAppSettings((prev) => ({ ...prev, gemini_api_key: e.target.value }))}
+                  placeholder="AIzaSy..."
+                />
+              </div>
+              <div>
+                <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Cụm xoay vòng Khóa API Gemini (Ngăn quota limits - Phân cách bằng dấu phẩy)</label>
+                <textarea className="form-input" style={{ width: "100%", height: "80px", fontFamily: "var(--font-mono)", fontSize: "12px" }}
+                  value={appSettings.gemini_api_keys}
+                  onChange={(e) => setAppSettings((prev) => ({ ...prev, gemini_api_keys: e.target.value }))}
+                  placeholder="AIzaSy1..., AIzaSy2..."
+                />
+                <span style={{ fontSize: "11px", color: "var(--text-secondary)" }}>Hệ thống tự động xoay vòng danh sách khóa này để tránh vượt giới hạn quota miễn phí.</span>
+              </div>
+            </>
+          )}
+
+          {appSettings.active_llm_provider === "openrouter" && (
+            <div>
+              <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Khóa OpenRouter API Key</label>
+              <input type="password" className="form-input" style={{ width: "100%" }}
+                value={appSettings.openrouter_api_key}
+                onChange={(e) => setAppSettings((prev) => ({ ...prev, openrouter_api_key: e.target.value }))}
+                placeholder="sk-or-v1-..."
+              />
+            </div>
+          )}
+
+          {appSettings.active_llm_provider === "groq" && (
+            <div>
+              <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Khóa Groq API Key</label>
+              <input type="password" className="form-input" style={{ width: "100%" }}
+                value={appSettings.groq_api_key}
+                onChange={(e) => setAppSettings((prev) => ({ ...prev, groq_api_key: e.target.value }))}
+                placeholder="gsk_..."
+              />
+            </div>
+          )}
+
+          {appSettings.active_llm_provider === "github" && (
+            <div>
+              <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>GitHub Developer Personal Token</label>
+              <input type="password" className="form-input" style={{ width: "100%" }}
+                value={appSettings.github_token}
+                onChange={(e) => setAppSettings((prev) => ({ ...prev, github_token: e.target.value }))}
+                placeholder="ghp_... hoặc github_pat_..."
+              />
+            </div>
+          )}
+
+          {appSettings.active_llm_provider === "cerebras" && (
+            <div>
+              <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Khóa Cerebras API Key</label>
+              <input type="password" className="form-input" style={{ width: "100%" }}
+                value={appSettings.cerebras_api_key}
+                onChange={(e) => setAppSettings((prev) => ({ ...prev, cerebras_api_key: e.target.value }))}
+                placeholder="csk-..."
+              />
+            </div>
+          )}
+
+          {appSettings.active_llm_provider === "cloudflare" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div>
+                <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Khóa Cloudflare API Token</label>
+                <input type="password" className="form-input" style={{ width: "100%" }}
+                  value={appSettings.cloudflare_token}
+                  onChange={(e) => setAppSettings((prev) => ({ ...prev, cloudflare_token: e.target.value }))}
+                  placeholder="cfut_..."
+                />
+              </div>
+              <div>
+                <label style={{ display: "block", marginBottom: "6px", fontWeight: "600", fontSize: "13px" }}>Cloudflare Account ID (Tùy chọn)</label>
+                <input type="text" className="form-input" style={{ width: "100%" }}
+                  value={appSettings.cloudflare_account_id}
+                  onChange={(e) => setAppSettings((prev) => ({ ...prev, cloudflare_account_id: e.target.value }))}
+                  placeholder="Mã tài khoản Cloudflare (Để trống để tự động quét)"
+                />
+              </div>
+            </div>
+          )}
+
+          <div style={{ marginTop: "8px", padding: "12px", borderRadius: "8px", background: "rgba(255,255,255,0.02)", border: "1px dashed var(--border-color)", fontSize: "12px", color: "var(--text-muted)" }}>
+            <strong>💡 Hướng dẫn lấy API Key miễn phí:</strong>
+            <ul style={{ margin: "6px 0 0 0", paddingLeft: "20px", lineHeight: "1.6" }}>
+              <li><strong>Google AI Studio</strong>: Truy cập <a href="https://aistudio.google.com/" target="_blank" rel="noreferrer" style={{ color: "var(--color-cyan)" }}>Google AI Studio</a> để tạo key Gemini Flash miễn phí.</li>
+              <li><strong>OpenRouter</strong>: Đăng ký tại <a href="https://openrouter.ai/" target="_blank" rel="noreferrer" style={{ color: "var(--color-cyan)" }}>OpenRouter</a>, tạo key và điền model có hậu tố <code>:free</code>.</li>
+              <li><strong>Groq Cloud</strong>: Truy cập <a href="https://console.groq.com/" target="_blank" rel="noreferrer" style={{ color: "var(--color-cyan)" }}>Groq Console</a> để lấy key chạy Llama 3.3 siêu tốc miễn phí.</li>
+              <li><strong>GitHub Models</strong>: Cấp một mã token Classic có quyền đọc cơ bản trong cài đặt Developer của GitHub.</li>
+              <li><strong>Cerebras AI</strong>: Đăng ký tại <a href="https://cloud.cerebras.ai/" target="_blank" rel="noreferrer" style={{ color: "var(--color-cyan)" }}>Cerebras Cloud</a> để lấy key chạy Llama 3.1 & Gemma 2 siêu nhanh.</li>
+              <li><strong>Cloudflare Workers AI</strong>: Truy cập Cloudflare Dashboard / My Profile / API Tokens để tạo token cấp quyền Workers AI.</li>
+            </ul>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: "12px", marginTop: "8px" }}>
             <button className="btn btn-primary" onClick={handleSaveSettings}>Lưu cấu hình hệ thống</button>

@@ -40,7 +40,7 @@ def _build_topic_tree(topics):
 
 # ── CRUD ──
 
-@router.get("/")
+@router.get("")
 async def list_topics():
     conn = get_db_connection()
     rows = conn.execute("SELECT * FROM topics ORDER BY sort_order, name").fetchall()
@@ -55,7 +55,7 @@ async def list_topics():
     return _build_topic_tree(topics)
 
 
-@router.post("/")
+@router.post("")
 async def create_topic(payload: TopicPayload):
     conn = get_db_connection()
     now = time.time()

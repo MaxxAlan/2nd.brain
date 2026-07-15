@@ -42,7 +42,7 @@ if errorlevel 1 (
     set OLLAMA_AVAILABLE=1
     
     :: Check if Ollama server is running
-    powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://localhost:11434/api/tags' -TimeoutSec 3 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
+    powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://localhost:11434/api/tags' -TimeoutSec 10 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
     if errorlevel 1 (
         echo [..] Ollama server not running. Starting now...
         start "" /min ollama serve
@@ -50,7 +50,7 @@ if errorlevel 1 (
     )
 
     :wait_ollama
-    powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://localhost:11434/api/tags' -TimeoutSec 3 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
+    powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://localhost:11434/api/tags' -TimeoutSec 10 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
     if errorlevel 1 (
         timeout /t 3 /nobreak >nul
         goto wait_ollama
@@ -146,7 +146,7 @@ set /a backend_retries=0
 
 :wait_backend
 timeout /t 2 /nobreak >nul
-powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/' -TimeoutSec 3 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
+powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/' -TimeoutSec 15 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
 if errorlevel 1 (
     set /a backend_retries+=1
     if !backend_retries! geq 20 (
@@ -175,7 +175,7 @@ set /a frontend_retries=0
 
 :wait_frontend
 timeout /t 2 /nobreak >nul
-powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://localhost:2406/' -TimeoutSec 3 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
+powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://localhost:2406/' -TimeoutSec 15 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
 if errorlevel 1 (
     set /a frontend_retries+=1
     if !frontend_retries! geq 15 (
@@ -217,7 +217,7 @@ echo.
 timeout /t 10 /nobreak >nul
 
 :: Check backend
-powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/' -TimeoutSec 3 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
+powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/' -TimeoutSec 30 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
 if errorlevel 1 (
     echo [%date% %time%] [ERROR] Backend died or unresponsive! Showing last 20 lines:
     echo -------------------------------------------------------
@@ -235,7 +235,7 @@ if errorlevel 1 (
 )
 
 :: Check frontend
-powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://localhost:2406/' -TimeoutSec 3 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
+powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://localhost:2406/' -TimeoutSec 15 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
 if errorlevel 1 (
     echo [%date% %time%] [ERROR] Frontend died or unresponsive! Showing last 20 lines:
     echo -------------------------------------------------------

@@ -9,8 +9,8 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
+import type { Tab } from "../types";
 
-type Tab = "dashboard" | "chat" | "files" | "topics" | "graph" | "timeline" | "decision" | "settings" | "logs";
 
 interface SidebarProps {
   activeTab: Tab;

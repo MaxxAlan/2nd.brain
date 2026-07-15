@@ -1,531 +1,317 @@
-# 2nd.brain v2.0
+# 2nd.brain — Technical Reference
 
-Hệ thống "second brain" cục bộ — biến ổ cứng thành bộ nhớ AI. FastAPI + React + SQLite + LanceDB + Ollama.
+Local AI knowledge base. FastAPI + React + SQLite + LanceDB + Ollama.
 
----
-
-## Khởi động
-
-| Script | Dùng khi nào | Hiển thị CMD? | Cài dependencies? | Mở browser? |
-|--------|-------------|----------------|-------------------|-------------|
-| `AI-start.vbs` | **Hàng ngày** (⭐ cái này) | Ẩn | Không | Có |
-| `set-up-AI.bat` | Lần đầu cài đặt / cần xem log | Có | Có (venv, npm, ollama) | Không |
-| `restart-backend.bat` | Restart backend | Có | Có (pip MD5 check) | Không |
-| `restart-frontend.bat` | Restart frontend | Có | Có (npm MD5 check) | Không |
-| `exit-AI.bat` | Dừng tất cả services | Không | Không | Không |
-| `index-all.bat` | Index lại toàn bộ files | Có | Không | Không |
-
-### Lần đầu sử dụng
-
-```batch
-cd D:\2nd.brain
-set-up-AI.bat
-```
-
-Script tự động:
-1. Kiểm tra Python 3.10+ & Node.js 18+
-2. Cài Ollama + 4 models: `llama3.2:3b`, `nomic-embed-text`, `qwen2.5:1.5b`, `moondream`
-3. Tạo Python venv, cài dependencies
-4. Cài Node.js packages
-5. Khởi động Backend (:8000) + Frontend (:2406)
-6. Monitor loop — tự restart nếu crash
-
-### Khởi động hàng ngày
-
-⭐ **Double-click `AI-start.vbs`** — silent, tự mở browser, không CMD.
-
-### Cài FFmpeg (cho xử lý Video)
-
-```batch
-winget install Gyan.FFmpeg
-ffmpeg -version
-```
+Turns filesystem into searchable, reasoning memory.
 
 ---
 
-## Giao diện
+## System Overview
 
-### Sidebar (6 tabs)
-
-| Tab | Chức năng |
-|-----|-----------|
-| **Dashboard** | Thống kê hệ thống, lỗi, **AI Insights** (tự tạo từ Reasoning Engine) |
-| **Chat** | Trò chuyện RAG — multi-session, upload file, admin mode (opencode/shell) |
-| **Files** | Quản lý thư mục giám sát, upload, indexing controls, progress bar |
-| **Knowledge Graph** | Bản đồ tri thức force-directed graph |
-| **Decision** | Thinking profile — paste prompt từ AI khác, phân tích cognitive profile |
-| **Logs** | Timeline + System logs + Ollama model management + Hardware stats |
+```
+┌─────────────────────────────────────────────────────────┐
+│                    React Frontend (:2406)                │
+│  Dashboard │ Chat │ Files │ Topics │ Decision │ Logs    │
+└─────────────────────┬───────────────────────────────────┘
+                      │ REST API
+┌─────────────────────▼───────────────────────────────────┐
+│                  FastAPI Backend (:8000)                 │
+│                                                         │
+│  ┌─────────────────────────────────────────────────┐   │
+│  │           KnowledgeService (Orchestrator)        │   │
+│  │  query() → search → enrich → reason → respond    │   │
+│  │  ingest() → parse → index → extract → link       │   │
+│  │  learn() → feedback → strengthen → update        │   │
+│  │  reflect() → patterns → insights → propose       │   │
+│  └─────────────────────────────────────────────────┘   │
+│                                                         │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐  │
+│  │ Hybrid   │ │ Neuron   │ │ Reasoning│ │ Concept  │  │
+│  │ Search   │ │ Network  │ │ Engine   │ │ Extractor│  │
+│  │ (G-RRF)  │ │ (Spread) │ │ (6h)     │ │ (LLM)    │  │
+│  └──────────┘ └──────────┘ └──────────┘ └──────────┘  │
+│  ┌──────────┐ ┌──────────┐ ┌──────────┐ ┌──────────┐  │
+│  │ Synthesis│ │ User     │ │ Model    │ │ Watcher  │  │
+│  │ (Multi)  │ │ Model    │ │ Router   │ │ (FS)     │  │
+│  └──────────┘ └──────────┘ └──────────┘ └──────────┘  │
+└─────────────────────┬───────────────────────────────────┘
+                      │
+        ┌─────────────┼─────────────┐
+        │             │             │
+   ┌────▼────┐  ┌─────▼─────┐  ┌───▼───┐
+   │ SQLite  │  │ LanceDB   │  │Ollama │
+   │ (WAL)   │  │ (vectors) │  │ /Gemini│
+   └─────────┘  └───────────┘  └───────┘
+```
 
 ---
 
-## Tính năng chính
+## Data Layer
 
-### 1. G-RAG (Graph-Augmented RAG)
+### SQLite (WAL mode, thread-local connections)
 
-Search kết hợp 4 nguồn, xếp hạng bằng **G-RRF**:
+```sql
+-- File metadata + FTS5
+files (id, path, filename, extension, hash, size_bytes, last_modified, indexed_at, summary)
+chunks (id, file_id, chunk_index, content, hash)
+chunks_fts (chunk_id, content)  -- FTS5 virtual table
 
-```
-User Query
-    │
-    ├── Entity Extraction → Identify concepts in query
-    │
-    ├── Spread Activation → Walk knowledge graph from seed nodes
-    │
-    ├── Hybrid Search
-    │   ├── SQLite FTS5 (keyword/BM25)
-    │   └── LanceDB (vector/cosine similarity)
-    │
-    └── G-RRF Ranking → Merge all scores → Top-K context → LLM
-```
+-- Knowledge Graph
+nodes (id TEXT PK, type, label, parent_id, path, depth, weight, properties, created_at, updated_at)
+edges (source, target, type, weight, activation, properties, created_at)  -- PK(source,target,type)
 
-- **Spread Activation**: Seed graph nodes từ query → propagates qua edges với decay factor 0.6/hop → tìm context liên quan gián tiếp
-- **Feedback Loop**: Click result → tăng weight edge, skip → giảm weight. Edge decay hàng ngày (factor 0.98) mô phỏng "quên"
+-- Semantic Memory
+memories (id, type, key, value, timestamp, embedding)
 
-### 2. Autonomous Reasoning Engine
-
-Chạy ngầm mỗi 6 giờ (hoặc trigger thủ công):
-
-```
-Observe → Tìm concept clusters từ co-occurrence patterns
-    │
-Connect → Phát hiện missing links giữa files chưa liên kết
-    │
-Synthesize → LLM tạo trend/insight
-    │
-Propose → Hiển thị trên Dashboard, user Approve/Dismiss
+-- Settings (key-value)
+settings (key, value)
 ```
 
-### 3. User Model Evolution
+### LanceDB
 
-AI tự học từ hành vi người dùng:
-- Phân tích chat history → cập nhật learning style
-- Theo dõi file clicks → hiểu interests
-- Đọc decisions → understand decision patterns
-- Lưu vào node `user:profile` trên Knowledge Graph
+Schema: `id TEXT, file_id INT, chunk_index INT, content TEXT, vector VECTOR[768]`
 
-### 4. Thinking Profile Analysis
-
-Paste prompt từ AI khác → AI phân tích cognitive profile → inject vào system prompt → personalized responses.
-
-### 5. Intent-Based Model Routing
-
-Regex-based router chọn model phù hợp:
-
-| Intent | Model | Lý do |
-|--------|-------|-------|
-| Coding | `qwen2.5:1.5b` | Nhạy code, local |
-| Security | Local only | Không gửi cloud |
-| Complex reasoning | Gemini Cloud | Cần能力强 hơn |
-| Japanese content | `llama3.2:3b` | multilingual |
-| Synthesis | Gemini Cloud | Tổng hợp nhiều nguồn |
-
-### 6. Chat Sessions & Memory
-
-- Multi-session chat với persistence (SQLite)
-- 10-turn conversation history buffer
-- Auto-save QA history vào semantic memory
-- Admin mode: chạy opencode prompt hoặc shell command trực tiếp từ chat
-
-### 7. 3-Tier Indexing Pipeline
-
-```
-T1 (instant)     → Hash, metadata, language detect, dependency extract
-T2 (fast)        → Chunk + embed qua nomic-embed-text (LanceDB)
-T3 (selective)    → Concept extraction + graph linking (chỉ file quan trọng)
-```
-
-| Tier | Thời gian | LLM? | Chi tiết |
-|------|-----------|------|---------|
-| T1 | <5ms/file | Không | SHA-256 hash, regex/AST, language detect |
-| T2 | 100-500ms/file | nomic-embed-text | Chunk 1000 chars, overlap 150, max 50 chunks |
-| T3 | 1.5-5s/file | llama3.2:3b | Concept nodes, graph edges, cross-linking |
-
-### 8. Image & Diagram Understanding
-
-- **Moondream vision model**: OCR ảnh, phân tích diagrams
-- **PyMuPDF + moondream**: Scanned PDF extraction
-- **Diagram-to-Knowledge Graph**: Trích xuất entities từ diagrams → tạo nodes/edges
-
-### 9. Video Processing (FFmpeg + Whisper)
-
-```
-Video → FFmpeg (audio WAV 16kHz) → Whisper (transcript) → AI Summary + Embedding
-```
-
-- Metadata: duration, resolution, transcript
-- Tối đa 80GB, temp files tự xóa
-
-### 10. Knowledge Graph
-
-Nodes types: `project`, `file`, `concept`, `technology`, `tag`, `keyword`, `user:profile`, `insight`
-
-Force-directed visualization — kéo, zoom, click để xem properties.
-
-### 11. Edge Decay
-
-Scheduled mỗi 24h — edges không được reinforce sẽ yếu dần (factor 0.98). Mô phỏng quá trình "quên tự nhiên".
-
-### 12. Logs & Monitoring
-
-Tab Logs包含 4 sub-views:
-- **Timeline**: File history theo thời gian
-- **Logs**: Real-time activity (info/warn/error/debug, filterable)
-- **Ollama**: Model management, pull progress, status
-- **Hardware**: CPU, RAM, Disk, GPU (nvidia-smi)
+Embedding model: `nomic-embed-text` via Ollama.
 
 ---
 
-## Cấu hình
+## Core Algorithms
 
-### API Key (Google Gemini)
-1. Tab Dashboard hoặc Settings
-2. Nhập `AIzaSy...` vào ô API key
-3. Bật "Bypass local LLM" khi chat
+### G-RRF Search (Graph-Augmented Reciprocal Rank Fusion)
 
-### Model names
-- **LLM**: `llama3.2:3b` (default), `qwen2.5:1.5b` (coding)
-- **Embed**: `nomic-embed-text`
-- **Vision**: `moondream`
+```
+Query
+ ├─ Entity Extraction: match query tokens against node labels
+ ├─ Spread Activation: BFS from matched nodes, decay=0.6/hop, max_hops=4
+ ├─ SQLite FTS5: keyword BM25 scores
+ ├─ LanceDB: cosine similarity vectors
+ └─ G-RRF Ranking: merge all scores → Top-K
+```
 
-### Ký ức (Memories)
-- User preferences (style, info cá nhân)
-- Error alerts (từ .log files)
-- Decision logs (quyết định kỹ thuật)
-- Thinking profiles (từ AI khác)
+FTS5 weight: 1.0, Vector weight: 1.2 (vector slightly favored).
 
-Quản lý tại Settings > Memory Management.
+### Spread Activation (NeuronNetwork)
+
+```python
+DECAY_FACTOR = 0.6     # 60% decay per hop
+MIN_ACTIVATION = 0.05  # stop threshold
+MAX_HOPS = 4           # BFS depth limit
+TOP_K = 15             # return top activated nodes
+```
+
+BFS from seed nodes. Each hop: activation *= edge_weight * decay. Below MIN_ACTIVATION → stop.
+
+### Edge Decay
+
+Scheduled every 24h. Unreinforced edges: `weight *= 0.98`. Models forgetting.
+
+### Feedback Loop
+
+- Click result → `weight += 0.1` on related edges
+- Skip result → `weight -= 0.05`
+- Creates personalized ranking over time
 
 ---
 
-## Prerequisites
+## Indexing Pipeline
 
-| Thành phần | Version | Cài đặt |
-|------------|---------|---------|
-| Python | 3.10+ | `winget install Python.Python.3.12` |
-| Node.js | 18+ | `winget install OpenJS.NodeJS.LTS` |
-| Ollama | Latest | `winget install Ollama.Ollama` |
-| FFmpeg | Latest | `winget install Gyan.FFmpeg` |
+```
+File → T1 (instant, no LLM) → T2 (fast, embed) → T3 (slow, extract concepts)
+```
+
+| Tier | Time | What | LLM |
+|------|------|------|-----|
+| T1 | <5ms | SHA-256 hash, metadata, language detect, deps | No |
+| T2 | 100-500ms | Chunk (1000 chars, overlap 150) + embed | nomic-embed-text |
+| T3 | 1.5-5s | Concept extraction, graph linking | llama3.2:3b |
+
+Max embed chunks per file: 50. Skip chunks beyond that (FTS only).
+
+Cooldown: 300s between re-indexes of same file.
+
+### Concept Extraction (T3)
+
+LLM extracts: concepts, relationships, tags → creates graph nodes/edges.
+
+Cross-linking: new concepts linked to existing nodes if similarity > `SEMANTIC_LINK_THRESHOLD` (0.65).
 
 ---
 
-## API Endpoints (~45 endpoints)
+## Model Routing
 
-### `/api/files` — File Management
-| Method | Path | Mô tả |
-|--------|------|-------|
-| GET | `/monitored` | Danh sách thư mục giám sát |
-| POST | `/monitored` | Thêm thư mục |
-| DELETE | `/monitored` | Xoá thư mục |
-| POST | `/scan` | Trigger scan thủ công |
-| GET | `/list` | Danh sách files đã index |
-| GET | `/settings` | App settings |
-| POST | `/settings` | Lưu settings |
-| POST | `/upload` | Upload file + auto-index |
+Regex-based intent classifier → route to best model:
 
-### `/api/search` — Search & QA
-| Method | Path | Mô tả |
-|--------|------|-------|
-| POST | `/` | Hybrid search (G-RRF) |
-| POST | `/qa` | RAG Q&A full pipeline |
-
-### `/api/chat` — Chat Sessions
-| Method | Path | Mô tả |
-|--------|------|-------|
-| GET | `/sessions` | List sessions |
-| POST | `/sessions` | Create/update session |
-| DELETE | `/sessions/{id}` | Delete session |
-| GET | `/sessions/{id}/messages` | Messages trong session |
-| POST | `/sessions/{id}/messages` | Gửi tin nhắn, nhận AI response |
-
-### `/api/stats` — Dashboard & System
-| Method | Path | Mô tả |
-|--------|------|-------|
-| GET | `/dashboard` | Dashboard stats |
-| GET | `/graph` | Knowledge graph data |
-| GET | `/timeline` | Files sorted by time |
-| GET | `/ollama` | Ollama status + pull progress |
-| POST | `/ollama/pull` | Download Ollama model |
-| GET | `/system-resources` | CPU, RAM, Disk, GPU stats |
-| POST | `/database/vacuum` | SQLite VACUUM |
-| GET | `/database/size` | DB file sizes |
-
-### `/api/memory` — Semantic Memory
-| Method | Path | Mô tả |
-|--------|------|-------|
-| GET | `/` | List memories |
-| POST | `/` | Save memory |
-| POST | `/backfill-embeddings` | Tạo embeddings cho memories |
-| DELETE | `/{id}` | Delete memory |
-
-### `/api/decision` — Decision & Thinking
-| Method | Path | Mô tả |
-|--------|------|-------|
-| POST | `/` | Log decision |
-| POST | `/analyze-prompt` | Phân tích thinking profile |
-
-### `/api/feedback` — Feedback Loop
-| Method | Path | Mô tả |
-|--------|------|-------|
-| POST | `/search-click` | Tăng weight edge |
-| POST | `/search-skip` | Giảm weight edge |
-| GET | `/decay` | Global edge decay |
-| GET | `/stats` | Feedback statistics |
-
-### `/api/indexing` — Indexing Control
-| Method | Path | Mô tả |
-|--------|------|-------|
-| POST | `/start` | Start indexing |
-| GET | `/status` | Indexing progress |
-| POST | `/stop` | Stop indexing |
-| POST | `/summarize-all` | AI summarize tất cả files |
-| POST | `/extract-concepts` | Batch concept extraction |
-
-### `/api/synthesize` — Multi-source Synthesis
-| Method | Path | Mô tả |
-|--------|------|-------|
-| POST | `/` | Synthesize từ nhiều nguồn |
-| GET | `/history` | Recent synthesis notes |
-
-### `/api/insights` — Autonomous Reasoning
-| Method | Path | Mô tả |
-|--------|------|-------|
-| GET | `/` | Recent AI insights |
-| POST | `/run-cycle` | Trigger reasoning cycle |
-| POST | `/dismiss` | Dismiss insight |
-
-### `/api/opencode` — Code Execution
-| Method | Path | Mô tả |
-|--------|------|-------|
-| POST | `/execute` | Chạy `opencode run "<prompt>"` |
-| POST | `/shell` | Execute shell command |
-
-### `/api/logs` — Activity Logs
-| Method | Path | Mô tả |
-|--------|------|-------|
-| GET | `/` | Logs (filterable) |
-| GET | `/stats` | Log statistics |
-| DELETE | `/` | Clear logs |
+| Intent | Priority | Model | Notes |
+|--------|----------|-------|-------|
+| coding | 85-95 | qwen2.5:1.5b | Local, fast |
+| security | 100 | qwen2.5:1.5b | Never cloud |
+| math/analysis | 75-80 | gemini-3.1-flash-lite | Complex reasoning |
+| japanese | 70 | llama3.2:3b | Multilingual |
+| synthesis | 95 | gemini-3.1-flash-lite | Multi-source |
+| default | — | llama3.2:3b | General |
 
 ---
 
-## Kiến trúc
+## Reasoning Engine
+
+Runs every 6h (or manual trigger). Pipeline:
 
 ```
-Frontend (React:2406) ──REST──> Backend (FastAPI:8000)
-                                    │
-                           KnowledgeService (orchestrator)
-                            ├── HybridSearch (G-RRF)
-                            ├── NeuronNetwork (spread activation)
-                            ├── ReasoningEngine (background, 6h)
-                            ├── ConceptExtractor (LLM)
-                            ├── Synthesis (multi-source LLM)
-                            ├── UserModel (profile evolution)
-                            └── ConversationMemory (10-turn buffer)
-                                    │
-                    ┌───────────────┼───────────────┐
-                SQLite(WAL)    LanceDB(vectors)   Ollama/Gemini
-                    │                                   │
-            ┌───────┴───────┐                   ┌───────┴───────┐
-         repos/           FTS5             llama3.2:3b    Gemini Cloud
-     (file,graph,      (keyword)          qwen2.5:1.5b   (fallback)
-      memory,settings)                  nomic-embed-text
-                                        moondream (vision)
+Observe → detect concept clusters from co-occurrence
+Connect → find missing links between related files
+Synthesize → LLM generates insights
+Propose → save to Dashboard (user approves/dismisses)
 ```
 
-### Backend Modules
-
-```
-backend/app/
-├── api/
-│   ├── router.py          # Central router — mount all sub-routers
-│   ├── files.py           # File management, upload, monitored paths
-│   ├── search.py          # Hybrid search endpoint
-│   ├── chat.py            # Chat sessions + messages
-│   ├── stats.py           # Dashboard, graph, timeline, ollama, hardware
-│   ├── memory.py          # Semantic memory CRUD
-│   ├── decision.py        # Decision logging + thinking profile
-│   ├── feedback.py        # Search feedback loop
-│   ├── indexing.py         # Indexing control
-│   ├── synthesize.py      # Multi-source synthesis
-│   ├── insights.py        # Autonomous reasoning
-│   ├── opencode.py        # Code execution
-│   └── logs.py            # Activity logs
-├── core/
-│   ├── indexer.py          # 3-tier indexing pipeline
-│   ├── watcher.py          # Directory watchdog (debounced, cooldown)
-│   ├── neuron_network.py   # Spread activation algorithm
-│   ├── concept_extractor.py # LLM concept extraction
-│   ├── synthesis.py        # Multi-source LLM synthesis
-│   ├── reasoning_engine.py # Autonomous background thinker (6h)
-│   ├── knowledge_tree.py   # Hierarchical knowledge structure
-│   ├── parser.py           # Document parser (MarkItDown + moondream OCR)
-│   ├── chunker.py          # Text chunking
-│   ├── fast_metadata.py    # Fast metadata extraction
-│   ├── drive_discovery.py  # Auto-discover drives
-│   ├── video_processor.py  # FFmpeg + Whisper
-│   ├── logger.py           # JSONL activity logging
-│   └── conversation_memory.py # 10-turn session buffer
-├── services/
-│   ├── knowledge_service.py # Central orchestrator — G-RAG pipeline
-│   ├── search.py            # HybridSearch — G-RRF ranking
-│   ├── ollama_client.py     # Ollama + Gemini client (783 lines)
-│   ├── model_router.py      # Intent-based model routing
-│   └── user_model.py        # User profile evolution
-└── db/
-    ├── connection.py        # Thread-local SQLite connection (WAL)
-    ├── sqlite.py            # Facade pattern wrapper
-    ├── vector.py            # LanceDB wrapper
-    └── repos/
-        ├── file_repo.py     # File metadata + FTS
-        ├── graph_repo.py    # Nodes/Edges CRUD
-        ├── memory_repo.py   # Memory CRUD + semantic search
-        └── settings_repo.py # Key-value settings
-```
-
-### Data Sandbox
-
-Dữ liệu lưu tại `%USERPROFILE%/.2ndbrain/data/`:
-
-| Đường dẫn | Mô tả |
-|-----------|-------|
-| `db.sqlite` | SQLite database (WAL mode) |
-| `lancedb/` | Vector embeddings store |
-| `logs/activity.jsonl` | System logs |
-| `uploads/` | Uploaded files |
+Max 5 insights per cycle. Min cluster size: 3 concepts.
 
 ---
 
-## Công cụ tích hợp
+## API Reference
 
-| Tool | Mục đích |
-|------|----------|
-| **opencode** | AI coding agent — code, refactor, fix bug |
-| **ponytail** | YAGNI code rules — chỉ viết code cần thiết |
-| **caveman** | Tiết kiệm token — trả lời ngắn gọn |
-| **Understand-Anything** | Knowledge graph từ codebase |
+13 routers, ~45 endpoints. Full docs at `http://127.0.0.1:8000/docs`.
+
+| Prefix | Key Endpoints |
+|--------|---------------|
+| `/api/files` | `GET /monitored`, `POST /monitored`, `DELETE /monitored`, `POST /scan`, `GET /list`, `POST /upload` |
+| `/api/search` | `POST /` (G-RRF), `POST /qa` (full RAG) |
+| `/api/chat` | `GET /sessions`, `POST /sessions`, `DELETE /sessions/{id}`, `POST /sessions/{id}/messages` |
+| `/api/stats` | `GET /dashboard`, `GET /graph`, `GET /timeline`, `GET /ollama`, `GET /system-resources` |
+| `/api/memory` | `GET /`, `POST /`, `DELETE /{id}`, `POST /backfill-embeddings` |
+| `/api/indexing` | `POST /start`, `GET /status`, `POST /stop` |
+| `/api/feedback` | `POST /search-click`, `POST /search-skip`, `GET /decay` |
+| `/api/synthesize` | `POST /`, `GET /history` |
+| `/api/insights` | `GET /`, `POST /run-cycle`, `POST /dismiss` |
+| `/api/decision` | `POST /`, `POST /analyze-prompt` |
+| /api/topics | GET / (tree), GET /flat, POST / (create), PUT /reorder, PUT /{id}, DELETE /{id}, GET /{id}/files, POST /{id}/files |
+| `/api/opencode` | `POST /execute`, `POST /shell` |
+| `/api/logs` | `GET /`, `GET /stats`, `DELETE /` |
 
 ---
 
-## Lệnh nhanh
+## Configuration
 
-```batch
-# Khởi động silent
-AI-start.vbs
+`.env` or `Settings` class (`backend/app/config.py`):
 
-# Setup lần đầu
-set-up-AI.bat
-
-# Index lại toàn bộ
-index-all.bat
-
-# Restart backend
-restart-backend.bat
-
-# Restart frontend
-restart-frontend.bat
-
-# Dừng tất cả
-exit-AI.bat
-
-# Kiểm tra backend
-curl http://127.0.0.1:8000/
-
-# API docs
-http://127.0.0.1:8000/docs
-
-# Indexing qua API
-curl -X POST http://127.0.0.1:8000/api/indexing/start
-curl http://127.0.0.1:8000/api/indexing/status
+```python
+DATA_DIR = ~/.2ndbrain/data
+SQLITE_PATH = DATA_DIR/db.sqlite
+LANCE_DB_PATH = DATA_DIR/lancedb
+OLLAMA_HOST = http://localhost:11434
+OLLAMA_EMBED_MODEL = nomic-embed-text
+OLLAMA_LLM_MODEL = llama3.2:3b
+SEMANTIC_LINK_THRESHOLD = 0.65
+SEMANTIC_LINK_MAX = 5
+GEMINI_API_KEY = ""  # optional, for cloud fallback
 ```
+
+Runtime settings stored in SQLite `settings` table (key-value).
+
+---
+
+## Directory Structure
+
+```
+2nd.brain/
+├── backend/app/
+│   ├── api/router.py           # Central router
+│   ├── api/endpoints/          # 13 endpoint modules
+│   ├── core/                   # Business logic
+│   │   ├── indexer.py          # 3-tier indexing
+│   │   ├── neuron_network.py   # Spread activation
+│   │   ├── reasoning_engine.py # Autonomous thinking
+│   │   ├── concept_extractor.py
+│   │   ├── synthesis.py
+│   │   ├── watcher.py          # FS watchdog
+│   │   ├── parser.py           # Document parsing
+│   │   ├── chunker.py
+│   │   ├── video_processor.py  # FFmpeg + Whisper
+│   │   └── conversation_memory.py
+│   ├── services/
+│   │   ├── knowledge_service.py # Central orchestrator
+│   │   ├── search.py           # G-RRF hybrid search
+│   │   ├── ollama_client.py    # LLM/embed client
+│   │   ├── model_router.py     # Intent routing
+│   │   └── user_model.py       # Profile evolution
+│   └── db/
+│       ├── connection.py       # Thread-local SQLite
+│       ├── sqlite.py           # DB facade
+│       ├── vector.py           # LanceDB wrapper
+│       └── repos/              # Data access layer
+├── frontend/src/
+│   ├── App.tsx                 # Root, state management
+│   └── components/             # 13 UI components
+├── AI-start.vbs               # Silent launcher
+├── set-up-AI.bat              # First-time setup
+└── .bat scripts               # Restart, exit, index
+```
+
+---
+
+## Development & Launch Orchestration
+
+You can either run the services using manual commands or use the pre-built silent launcher script.
+
+### ⚡ Orchestrated Launch (Recommended for Windows)
+
+1. **First-time Setup**: Double-click `set-up-AI.bat` (or run in console: `.\set-up-AI.bat`). This checks environment prerequisites, builds the python virtual environments, installs node dependencies, and initializes directories.
+2. **Start Services**: Double-click `AI-start.vbs`. This runs the backend (port 8000), frontend (port 2406), and Ollama (port 11434) concurrently and silently in the background, then opens the dashboard in your default browser.
+3. **Stop Services**: Double-click `exit-AI.bat` to cleanly terminate all processes and free the ports.
+
+---
+
+### 🛠️ Manual Development
+
+#### Backend
+
+```bash
+cd backend
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+#### Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev    # Vite dev server → :2406
+```
+
+### Prerequisites
+
+- Windows OS (for `.vbs` and `.bat` orchestrators)
+- Python 3.10+
+- Node.js 18+
+- Ollama (with models: llama3.2:3b, nomic-embed-text, qwen2.5:1.5b, moondream)
+- FFmpeg (optional, for video processing fallback)
 
 ---
 
 ## Debugging
 
-### Ollama phản hồi chậm?
+**Ollama slow:**
 ```powershell
 Measure-Command { curl http://localhost:11434/api/tags }
 ```
-Quá 2s → CPU quá tải hoặc model đang tải vào VRAM.
+>2s → CPU overloaded or model loading into VRAM.
 
-### VS Code báo lỗi import đỏ?
-Kiểm tra `.vscode/settings.json`:
+**VS Code import errors:**
 ```json
 {
-  "python.defaultInterpreterPath": "${workspaceFolder}/backend/venv/Scripts/python.exe",
-  "python.analysis.venvPath": "${workspaceFolder}/backend",
-  "python.analysis.extraPaths": ["${workspaceFolder}/backend"]
+  "python.defaultInterpreterPath": "${workspaceFolder}/backend/venv/Scripts/python.exe"
 }
 ```
-`Ctrl+Shift+P` → `Developer: Reload Window`
+Reload window.
 
-### Xem logs lỗi
+**Check logs:**
 ```python
 import json
 with open("data/logs/activity.jsonl") as f:
     for line in f:
         log = json.loads(line)
         if log["level"] == "error":
-            print(f"[{log['time_str']}] [{log['category']}] {log['message']}")
+            print(f"[{log['time_str']}] {log['message']}")
 ```
-
----
-
-## Database Schema
-
-### SQLite (WAL mode)
-
-**`files`** — File metadata
-```sql
-CREATE TABLE files (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    path TEXT UNIQUE, filename TEXT, extension TEXT,
-    hash TEXT, size_bytes INTEGER, last_modified REAL,
-    indexed_at REAL, summary TEXT
-);
-```
-
-**`chunks`** — Text chunks for embedding
-```sql
-CREATE TABLE chunks (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    file_id INTEGER, chunk_index INTEGER, content TEXT, hash TEXT,
-    FOREIGN KEY (file_id) REFERENCES files(id) ON DELETE CASCADE
-);
-```
-
-**`chunks_fts`** — FTS5 virtual table for keyword search
-```sql
-CREATE VIRTUAL TABLE chunks_fts USING fts5(chunk_id, content);
-```
-
-**`nodes` & `edges`** — Knowledge Graph
-```sql
-CREATE TABLE nodes (
-    id TEXT PRIMARY KEY, type TEXT NOT NULL, label TEXT NOT NULL,
-    parent_id TEXT, path TEXT, depth INTEGER DEFAULT 0,
-    weight REAL DEFAULT 1.0, properties TEXT,
-    created_at REAL, updated_at REAL
-);
-CREATE TABLE edges (
-    source TEXT, target TEXT, type TEXT NOT NULL,
-    weight REAL DEFAULT 1.0, activation REAL DEFAULT 0.0,
-    properties TEXT, created_at REAL,
-    PRIMARY KEY (source, target, type)
-);
-```
-
-**`memories`** — AI memories with vector embeddings
-```sql
-CREATE TABLE memories (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    type TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
-    timestamp REAL NOT NULL, embedding TEXT
-);
-```
-
-### LanceDB Vector Store
-
-Schema: `id (TEXT)`, `file_id (INT)`, `chunk_index (INT)`, `content (TEXT)`, `vector (vector[768])`
-
-Bảng spatial index trên filesystem — truy vấn O(1) không cần load toàn bộ vào RAM.

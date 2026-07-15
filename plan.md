@@ -141,6 +141,7 @@ Mỗi tab là 1 trang đọc/ghi riêng, không tab nào biết tab khác đang 
 #### 0A. Tách God Modules
 
 ##### [MODIFY] [sqlite.py](file:///d:/2nd.brain/backend/app/db/sqlite.py) (✅ DONE)
+
 - Tách thành 4 repository modules:
   - `db/repos/file_repo.py` — File CRUD + query (✅ DONE)
   - `db/repos/graph_repo.py` — Nodes/Edges CRUD + queries (✅ DONE)
@@ -150,6 +151,7 @@ Mỗi tab là 1 trang đọc/ghi riêng, không tab nào biết tab khác đang 
 - `sqlite.py` chỉ còn facade delegating tới repos để đảm bảo tương thích ngược (✅ DONE)
 
 ##### [MODIFY] [search.py (endpoint)](file:///d:/2nd.brain/backend/app/api/endpoints/search.py) (⚠️ IN PROGRESS)
+
 - Tách thành:
   - `endpoints/search.py` — Chỉ search + QA (2 endpoints)
   - `endpoints/memory.py` — Memory CRUD endpoints
@@ -158,6 +160,7 @@ Mỗi tab là 1 trang đọc/ghi riêng, không tab nào biết tab khác đang 
 #### 0B. Tạo Service Interface Layer
 
 ##### [NEW] `backend/app/services/knowledge_service.py` (✅ DONE)
+
 - **Orchestrator trung tâm** — kết nối tất cả features:
   - `query()` → gọi HybridSearch + NeuronNetwork + MemorySearch + ConceptSearch (✅ DONE)
   - `learn_from_click()` & `learn_from_skip()` → tự động cập nhật feedback & weight của nodes và edges (✅ DONE)
@@ -165,12 +168,12 @@ Mỗi tab là 1 trang đọc/ghi riêng, không tab nào biết tab khác đang 
 
 #### 0C. Kết nối các features đang rời rạc
 
-| Kết nối thiếu | Cách fix | Status |
-|---|---|---|
-| Concepts không tham gia search | Thêm concept matching vào G-RRF | ✅ DONE |
-| Feedback không đóng góp weight | Click result → update discusses edges | ✅ DONE |
-| Synthesis không liên kết chat | Tự đề xuất synthesis khi query phức tạp | ⚠️ IN PROGRESS |
-| Decision Memory không recall | Add decision memories vào semantic memory search | ✅ DONE |
+| Kết nối thiếu                  | Cách fix                                         | Status         |
+| ------------------------------ | ------------------------------------------------ | -------------- |
+| Concepts không tham gia search | Thêm concept matching vào G-RRF                  | ✅ DONE        |
+| Feedback không đóng góp weight | Click result → update discusses edges            | ✅ DONE        |
+| Synthesis không liên kết chat  | Tự đề xuất synthesis khi query phức tạp          | ⚠️ IN PROGRESS |
+| Decision Memory không recall   | Add decision memories vào semantic memory search | ✅ DONE        |
 
 ---
 
@@ -181,10 +184,12 @@ Mỗi tab là 1 trang đọc/ghi riêng, không tab nào biết tab khác đang 
 #### 1A. Background Reasoning Engine
 
 ##### [NEW] `backend/app/core/reasoning_engine.py` (✅ DONE)
+
 - Bộ lập lịch chạy ngầm tự động mỗi 6 giờ và API manual trigger `/api/insights/run-cycle` đã được triển khai hoàn tất.
 - Thực hiện đầy đủ vòng lặp suy luận: Observe (tìm concept clusters, missing links, growth stats) → Connect → Synthesize → Propose (lưu insight dạng memory loại `insight`).
 
 #### 1B. Proactive Dashboard (⚠️ IN PROGRESS)
+
 - Đang tiến hành tạo giao diện Dashboard và Insights Panel để hiển thị các insights thu được từ ReasoningEngine và cho phép người dùng kích hoạt/loại bỏ (Approve/Dismiss) trực tiếp từ UI.
 
 ---
@@ -573,72 +578,37 @@ Trong đó:
 
 ---
 
-## 📦 Trụ cột Nâng cấp 4: Đóng gói Đơn tệp (Single Executable Bundle)
+## 📦 Trụ cột Nâng cấp 4: Khởi chạy Đa tiến trình Độc lập (Independent Modular Launch)
 
-Sử dụng `PyInstaller` để đóng gói toàn bộ Backend Python, cơ sở dữ liệu và thư mục web tĩnh `frontend/dist` thành một tệp thực thi duy nhất `2ndBrain.exe`.
+Để tối ưu hóa quyền truy cập hệ thống và hiệu năng phát triển, **2nd.brain** không gộp chung thành một tệp `.exe` duy nhất. Thay vào đó, hệ thống vận hành theo kiến trúc đa tiến trình độc lập (Modular Multi-Process) được quản lý tự động bằng kịch bản khởi chạy ngầm (`AI-start.vbs`).
 
-### 1. File cấu hình PyInstaller spec mẫu (`2ndbrain.spec`):
+### 1. Tại sao chạy Module Độc lập tốt hơn Single Executable?
 
-```python
-# -*- mode: python ; coding: utf-8 -*-
-import sys
-import os
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+- **Quyền truy cập Shell (Shell Execution Permissions)**: Khi chạy dưới dạng kịch bản Python (`python run.py`) và ứng dụng Node.js thông thường, hệ thống thừa hưởng toàn bộ quyền thực thi của phiên đăng nhập người dùng hiện tại. Các tính năng như thực thi lệnh shell (`opencode`) sẽ chạy trơn tru, không bị chặn bởi Windows Defender/UAC hoặc các giới hạn sandbox của tệp `.exe` được đóng gói.
+- **Tiết kiệm dung lượng**: Tệp đóng gói PyInstaller chứa toàn bộ PyTorch, ONNX, numpy và các thư viện nặng lên tới hơn 350MB. Chạy module độc lập giúp tận dụng trực tiếp Virtual Environment (`venv`) chỉ tốn dung lượng ổ đĩa một lần duy nhất.
+- **Thời gian Build**: Loại bỏ hoàn toàn thời gian build đóng gói dài (thường mất từ 3-5 phút mỗi khi thay đổi code). Mọi chỉnh sửa ở Frontend hay Backend đều được cập nhật tức thì (Hot-Reload).
 
-block_cipher = None
+### 2. Mô hình quản lý Tiến trình ngầm (`AI-start.vbs` & Scripts)
 
-# Gom toàn bộ module phụ thuộc
-hidden_imports = collect_submodules('lancedb') + collect_submodules('fastapi') + [
-    'uvicorn', 'sqlite3', 'httpx', 'jinja2', 'watchdog'
-]
+Hệ thống sử dụng các tập tin batch độc lập được điều phối bởi tệp Script chạy ẩn để khởi chạy đồng thời cả hai môi trường:
 
-# Nạp file giao diện tĩnh vào bundle
-added_data = [
-    ('../../frontend/dist', 'frontend/dist'),
-    ('../../backend/app/db/migrations', 'app/db/migrations'), # nếu có migrations sql
-]
-
-a = Analysis(
-    ['../../backend/run.py'], # File entrypoint khởi chạy FastAPI uvicorn
-    pathex=[],
-    binaries=[],
-    datas=added_data,
-    hiddenimports=hidden_imports,
-    hookspath=[],
-    hooksconfig={},
-    runtime_hooks=[],
-    excludes=[],
-    win_no_prefer_redirects=False,
-    win_private_assemblies=False,
-    cipher=block_cipher,
-    noarchive=False,
-)
-
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
-
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.zipfiles,
-    a.datas,
-    [],
-    name='2ndBrain',
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=True, # Nén file exe giảm dung lượng
-    upx_exclude=[],
-    runtime_tmpdir=None,
-    console=False, # ❌ Tắt màn hình CMD đen khi chạy app
-    disable_windowed_traceback=False,
-    argv_emulation=False,
-    target_arch=None,
-    codesign_identity=None,
-    entitlements_file=None,
-    icon='../../assets/logo.ico' # Icon ứng dụng
-)
 ```
+┌───────────────────────────┐
+│       AI-start.vbs        │ <── Người dùng click khởi chạy ẩn
+└─────────────┬─────────────┘
+              ├──────────────────────────────┐
+              ▼                              ▼
+┌───────────────────────────┐  ┌───────────────────────────┐
+│    restart-backend.bat    │  │   restart-frontend.bat    │
+├───────────────────────────┤  ├───────────────────────────┤
+│ Khởi chạy:                │  │ Khởi chạy:                │
+│ .\venv\Scripts\python.exe │  │ npm run dev (cổng 2406)   │
+│ run.py (cổng 8000)        │  │                           │
+└───────────────────────────┘  └───────────────────────────┘
+```
+
+- **restart-backend.bat**: Dọn dẹp các tiến trình Python cũ chạy trên cổng `8000`, kiểm tra thay đổi `requirements.txt` bằng mã băm MD5 để tự động cài đặt gói mới, và chạy backend ngầm.
+- **restart-frontend.bat**: Dọn dẹp tiến trình Node cũ trên cổng `2406`, kiểm tra `package.json`, tự động chạy `npm install` nếu có thay đổi và chạy Vite dev server ngầm.
 
 ---
 
@@ -646,8 +616,9 @@ exe = EXE(
 
 ```
 ┌────────────────────────────────────────────────────────┐
-│  Phase 1: Chuẩn bị & Hợp nhất Frontend                 │  (Tuần 1)
-│  └─ Build static web & Cấu hình static mount FastAPI   │
+│  Phase 1: Chuẩn bị & Cấu hình môi trường               │  (Tuần 1)
+│  ├─ Cài đặt venv Python, npm install thư mục frontend  │
+│  └─ Viết các script khởi động restart-backend/frontend │
 └───────────────────────────┬────────────────────────────┘
                             ▼
 ┌────────────────────────────────────────────────────────┐
@@ -663,9 +634,9 @@ exe = EXE(
 └───────────────────────────┬────────────────────────────┘
                             ▼
 ┌────────────────────────────────────────────────────────┐
-│  Phase 4: Đóng gói & Kiểm thử                         │  (Tuần 4)
-│  ├─ Viết Spec file & Chạy PyInstaller kiểm tra DLL     │
-│  └─ Đóng gói bản cài đặt và test trên máy tính sạch   │
+│  Phase 4: Tự động hóa Khởi chạy & Tối ưu hóa Shell     │  (Tuần 4)
+│  ├─ Viết AI-start.vbs kết nối khởi chạy ngầm 2 module  │
+│  └─ Kiểm tra quyền thực thi Shell cho các lệnh hệ thống│
 └────────────────────────────────────────────────────────┘
 ```
 
@@ -673,7 +644,140 @@ exe = EXE(
 
 ## 📈 Kết quả Kỳ vọng & Chỉ số Đo lường
 
-1. **Thời gian cài đặt**: Giảm từ **15 phút** (cài đặt môi trường thủ công) xuống còn **dưới 1 phút** (chỉ cần chạy file cài đặt tự động).
-2. **Tỷ lệ bộ nhớ tiêu thụ**: Tiết kiệm hơn **200MB RAM** do loại bỏ tiến trình phát triển Node.js.
+1. **Quyền hạn hệ thống**: Khả năng tương tác với hệ thống shell đạt **100%**, thực thi lệnh shell phức tạp, mở thư mục, chạy scripts của người dùng mà không bị Windows ngăn chặn.
+2. **Thời gian nạp/cập nhật**: **0 giây** thời gian build đóng gói, cập nhật code tự động reload (Hot-Reload) giúp tối ưu hóa thời gian phát triển của lập trình viên.
 3. **Độ chính xác của RAG (QA Accuracy)**: Tăng **30%** khả năng kết nối ngữ cảnh kiến trúc hệ thống nhờ tích hợp G-RAG, giải quyết triệt để vấn đề trả lời thiếu thông tin liên đới của các file code.
-4. **Trải nghiệm UI/UX**: Đạt mức **Zero-Configuration** – Mở ứng dụng là hệ thống tự khởi chạy toàn bộ dịch vụ AI ngầm và sẵn sàng tương tác ngay lập tức.
+4. **Trải nghiệm UI/UX**: Khởi chạy ẩn cực nhanh thông qua `AI-start.vbs`, tự động phát hiện lỗi và khởi động lại dịch vụ nếu bị crash đột ngột.
+
+# Kịch Bản Tiến Hóa Tri Thức 2nd.brain (Roadmap v3.0 - v4.0)
+
+Tài liệu này vạch ra kịch bản và kiến trúc tiến hóa từng bước để nâng cấp **2nd.brain** từ một **Hệ thống Tra cứu Tri thức Cục bộ (v2.0)** thành một **Cộng sự Tư duy Chủ động (v3.0 - Thinking Partner)** và tiến tới **Hệ điều hành Tri thức Tự vận hành (v4.0 - Autonomous Knowledge OS)**.
+
+---
+
+## 🗺️ Tầm Nhìn Tiến Hóa Tổng Quan
+
+```mermaid
+graph TD
+    V2[v2.0: Bộ nhớ tĩnh và Tìm kiếm G-RAG] -->|Tiến hóa ngữ cảnh & Đồ thị động| V3[v3.0: Cộng sự Tư duy Chủ động]
+    V3 -->|Tự động hóa hành vi & Thực thi Shell| V4[v4.0: Hệ điều hành Tri thức Tự trị]
+
+    subgraph v2.0: Hệ thống Phản ứng (Reactive)
+        V2a[User hỏi → AI tìm → AI trả lời]
+        V2b[Watchdog quét file tĩnh]
+        V2c[Đồ thị G-RAG tĩnh]
+    end
+
+    subgraph v3.0: Hệ thống Chủ động (Proactive)
+        V3a[AI đề xuất Insights / Gợi ý liên kết]
+        V3b[Trí nhớ hao mòn theo thời gian - Ebbinghaus Decay]
+        V3c[Hồ sơ người dùng tiến hóa - User Profile Node]
+    end
+
+    subgraph v4.0: Hệ thống Tự trị (Autonomous)
+        V4a[Thực thi Shell phức tạp - Self-Operating Agent]
+        V4b[Tự động tóm tắt & OCR Multimodal ngầm]
+        V4c[Đồng bộ đám mây lai cô lập - Hybrid Cloud Sync]
+    end
+```
+
+---
+
+## 🚀 Giai Đoạn 1: Động Lực Hóa Đồ Thị Tri Thức (v3.0)
+
+_Mục tiêu: Đồ thị không chỉ để vẽ đẹp, mà phải tự kết nối và tiến hóa dựa trên thói quen người dùng._
+
+### 1. Suy Luận Bắc Cầu Tự Động (Transitive Concept Inference)
+
+- **Cơ chế**: Khi hai tài liệu $A$ và $B$ không liên kết trực tiếp nhưng cùng thảo luận sâu về một Concept $C$, hệ thống sẽ tự động tạo một liên kết ẩn (Weak link) giữa $A$ và $B$.
+- **Hành động**: Công cụ `ReasoningEngine` chạy nền mỗi 6 giờ sẽ phân tích các concept co-occurrence để phát hiện liên kết tiềm năng này và đề xuất cho người dùng trên Dashboard.
+
+### 2. Sự Hao Mòn Ký ức (Ebbinghaus Decay Engine)
+
+- **Cơ chế**: Trọng số của các cạnh liên kết trong đồ thị sẽ giảm dần theo thời gian nếu không được truy cập.
+- **Công thức**:
+  $$W_{t} = W_{0} \cdot e^{-\lambda t}$$
+  _Trong đó $\lambda$ là hệ số hao mòn (decay factor), $t$ là số ngày kể từ lần truy cập cuối._
+- **Lợi ích**: Giữ cho đồ thị luôn phản ánh đúng các chủ đề nóng hiện tại của người dùng, lọc bỏ các "nhiễu tri thức" cũ.
+
+### 3. Hồ Sơ Người Dùng Động (Dynamic User Node)
+
+- **Cơ chế**: Node đặc biệt `user:profile` liên tục kết nối với các Concept và File được người dùng làm việc nhiều nhất trong tuần qua các cạnh `interested_in`.
+- **Lợi ích**: Khi G-RAG, tín hiệu kích hoạt sẽ bắt đầu lan truyền từ `user:profile` để ưu tiên các kết quả thuộc chủ đề quan tâm hiện tại.
+
+---
+
+## 👁️ Giai Đoạn 2: Trải Nghiệm Đa Phương Tiện Toàn Diện (v3.5)
+
+_Mục tiêu: Xử lý mọi định dạng tài liệu đầu vào mà không cần cấu hình._
+
+### 1. OCR Cục bộ Ngầm (Background Local OCR)
+
+- **Cơ chế**: Watchdog phát hiện ảnh mới chụp màn hình (`.png`, `.jpg`) trong các folder monitored sẽ tự động đẩy vào mô hình vision siêu nhẹ `moondream` chạy cục bộ trên Ollama.
+- **Hành động**: Trích xuất text trong ảnh và lưu vào bảng `chunks_fts` để người dùng có thể tìm kiếm chữ hiển thị trên ảnh chụp màn hình ngay tức thì.
+
+### 2. Tóm Tắt & Phân Đoạn Video Cục bộ
+
+- **Cơ chế**: Sử dụng `ffmpeg` cắt nhỏ âm thanh video và chạy mô hình `whisper` cục bộ để tạo transcript.
+- **Hành động**: Tự động tạo timeline của video và tạo các node concept tương ứng với các cột mốc thời gian (timestamp) cụ thể trong video.
+
+---
+
+## 🛠️ Giai Đoạn 3: Tự Động Hóa Hành Vi (v4.0 - Self-Operating Agent)
+
+_Mục tiêu: Biến 2nd.brain thành một trợ lý tự trị có thể hành động thay người dùng thông qua Shell và Browser._
+
+```
+┌───────────────────────────────────────────────────────────┐
+│              Ý định của User (ví dụ: "Đẩy dự án lên Github")│
+└─────────────────────────────┬─────────────────────────────┘
+                              ▼
+┌───────────────────────────────────────────────────────────┐
+│        Model Router: Nhận diện Intent = shell_action      │
+└─────────────────────────────┬─────────────────────────────┘
+                              ▼
+┌───────────────────────────────────────────────────────────┐
+│     KnowledgeService: Tìm file README & git config        │
+└─────────────────────────────┬─────────────────────────────┘
+                              ▼
+┌───────────────────────────────────────────────────────────┐
+│   Opencode Executor: Viết script git add/commit/push      │
+└─────────────────────────────┬─────────────────────────────┘
+                              ▼
+┌───────────────────────────────────────────────────────────┐
+│          Thực thi Shell ngầm & Báo cáo kết quả            │
+└───────────────────────────────────────────────────────────┘
+```
+
+### 1. Shell Agent thông minh (Opencode v2)
+
+- **Quyền hạn**: Kế thừa quyền thực thi Shell trực tiếp của người dùng nhờ thiết kế chạy đa tiến trình độc lập (không đóng gói exe).
+- **Quy trình hoạt động**:
+  1. Người dùng ra lệnh: _"Tổng hợp nghiên cứu trong folder X và đẩy lên repo Github mới"_.
+  2. AI phân tích cấu trúc folder qua `FileRepo`.
+  3. AI tạo mã script PowerShell thích hợp.
+  4. Thực thi script ngầm và giám sát kết quả output thông qua API `/api/opencode/shell`.
+
+### 2. Browser Subagent tích hợp
+
+- **Cơ chế**: Tích hợp một browser agent headless (Playwright) chạy ngầm để lấy thông tin từ web (tra cứu tài liệu API mới nhất, thu thập báo cáo chứng khoán hàng ngày) và tự động ghi vào thư mục tri thức dưới dạng các file `.md` đã được tóm tắt.
+
+---
+
+## 🔒 Giai Đoạn 4: Đồng Bộ Lai Bảo Mật (Hybrid Cloud Sync)
+
+_Mục tiêu: Đảm bảo dữ liệu luôn thuộc về người dùng nhưng vẫn có thể đồng bộ đa thiết bị._
+
+- **Đồng bộ Zero-Knowledge**: Mã hóa tri thức bằng khóa riêng (Private Key) của người dùng trên máy cục bộ trước khi đồng bộ lên các dịch vụ đám mây cá nhân (Dropbox, Google Drive, OneDrive).
+- **Edge-Computing**: Điện thoại di động hoặc máy tính bảng kết nối trực tiếp với máy tính chính (chạy 2nd.brain làm máy chủ gia đình) qua mạng LAN/VPN cá nhân để truy vấn đồ thị tri thức mà không cần lưu trữ database nặng trên thiết bị di động.
+
+---
+
+## 📈 Lộ Trình Tiến Hóa Theo Thời Gian
+
+| Giai Đoạn              | Thời Gian Dự Kiến | Tính Năng Cốt Lõi                                           | Mô Hình AI Sử Dụng                 |
+| :--------------------- | :---------------: | :---------------------------------------------------------- | :--------------------------------- |
+| **Giai đoạn 1 (v3.0)** |     2-3 tuần      | Đồ thị tri thức động, Ebbinghaus Decay, Evolve User Profile | `llama3.2:3b` + `nomic-embed-text` |
+| **Giai đoạn 2 (v3.5)** |     3-4 tuần      | OCR hình ảnh tự động, Whisper Video timeline                | `moondream:1.8b` + `whisper:base`  |
+| **Giai đoạn 3 (v4.0)** |     4-6 tuần      | Shell Agent tự trị, Headless Browser Subagent               | `qwen2.5:14b-instruct` (cục bộ)    |
+| **Giai đoạn 4 (v4.5)** |     Hằng năm      | Sync mã hóa đầu cuối, LAN/VPN Client cho Mobile             | Thuật toán mã hóa AES-256 + RSA    |

@@ -6,7 +6,7 @@ from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 block_cipher = None
 
 # Collect all hidden imports for FastAPI, Uvicorn, LanceDB, Watchdog, Pydantic, Whisper
-hidden_imports = collect_submodules('lancedb') + collect_submodules('fastapi') + [
+hidden_imports = collect_submodules('lancedb') + collect_submodules('fastapi') + collect_submodules('app') + [
     'uvicorn', 'sqlite3', 'httpx', 'jinja2', 'watchdog', 'pydantic_settings', 'whisper'
 ]
 
@@ -17,7 +17,7 @@ added_data = [
 
 a = Analysis(
     ['backend/run.py'],
-    pathex=[],
+    pathex=['backend'],
     binaries=[],
     datas=added_data,
     hiddenimports=hidden_imports,

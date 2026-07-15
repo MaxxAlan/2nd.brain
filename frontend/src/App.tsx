@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import axios from "axios";
-import type { StatItem, FileItem, ChatMessage, MemoryItem } from "./types";
+import type { StatItem, FileItem, ChatMessage, MemoryItem, Tab } from "./types";
 import { API_BASE } from "./types";
 import Sidebar from "./components/Sidebar";
 import Header from "./components/Header";
@@ -12,7 +12,6 @@ import ThinkingTab from "./components/ThinkingTab";
 import SettingsTab from "./components/SettingsTab";
 import ActivityTab from "./components/ActivityTab";
 
-type Tab = "dashboard" | "chat" | "files" | "topics" | "graph" | "timeline" | "decision" | "settings" | "logs";
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>("dashboard");
@@ -33,7 +32,15 @@ export default function App() {
     chunk_size: 1000,
     chunk_overlap: 100,
     rag_limit: 5,
-    search_limit: 10
+    search_limit: 10,
+    active_llm_provider: "ollama",
+    active_llm_model: "",
+    openrouter_api_key: "",
+    groq_api_key: "",
+    github_token: "",
+    cloudflare_token: "",
+    cloudflare_account_id: "",
+    cerebras_api_key: ""
   });
 
   const handleStartChat = (query: string) => {

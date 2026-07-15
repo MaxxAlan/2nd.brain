@@ -21,7 +21,7 @@ start /B "2nd.brain Backend" cmd /c ".\venv\Scripts\python.exe run.py > ""%~dp0d
 echo [..] Waiting for API...
 :wait
 ping -n 3 127.0.0.1 >nul
-powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/' -TimeoutSec 3 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
+powershell -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:8000/' -TimeoutSec 15 -UseBasicParsing; exit 0 } catch { exit 1 }" >nul 2>&1
 if errorlevel 1 goto wait
 
 echo [OK] Backend restarted at http://127.0.0.1:8000

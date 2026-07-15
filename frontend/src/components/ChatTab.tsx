@@ -36,7 +36,6 @@ export default function ChatTab({
 
   // Attachment states
   const [uploading, setUploading] = useState(false);
-  const [uploadFile, setUploadFile] = useState<string>("");
   const [focusedFile, setFocusedFile] = useState<{ name: string; path: string } | null>(null);
   const [sessions, setSessions] = useState<{ id: string; title: string; created_at: number }[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
@@ -117,7 +116,6 @@ export default function ChatTab({
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       setUploading(true);
-      setUploadFile(file.name);
       
       // Add system message
       setChatMessages((prev) => [
@@ -161,7 +159,6 @@ export default function ChatTab({
         });
       } finally {
         setUploading(false);
-        setUploadFile("");
       }
     }
   };

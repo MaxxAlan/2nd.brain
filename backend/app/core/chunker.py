@@ -82,3 +82,86 @@ class Chunker:
             "index": index,
             "hash": chunk_hash
         }
+
+    @staticmethod
+    def chunk_code(text: str, extension: str, chunk_size: int = 3000, overlap: int = 300) -> List[Dict[str, Any]]:
+        """
+        Chunk code files logically:
+        1. If the file is smaller than chunk_size * 1.5, return it as a single chunk.
+        2. Otherwise, split by functions/classes or line boundaries.
+        """
+        if not text or not text.strip():
+            return []
+            
+        # If file is relatively small, keep it whole to preserve context
+        if len(text) <= chunk_size * 1.5:
+            return [Chunker._make_chunk(text, [], 0)]
+            
+        # Split by lines
+        lines = text.replace('\r\n', '\n').replace('\r', '\n').split('\n')
+        
+        chunks = []
+        current_lines = []
+        current_len = 0
+        chunk_idx = 0
+        
+        # Code boundary regex (matches start of classes/functions across Python, JS, TS, Java, C++, C#)
+        boundary_regex = re.compile(
+            r'^(def\s+|class\s+|function\s+|export\s+class\s+|export\s+default\s+|export\s+function\s+|'
+            r'public\s+class\s+|public\s+interface\s+|public\s+enum\s+|'
+            r'public\s+void\s+|private\s+void\s+|public\s+\w+\s+\w+\s*\(|'
+            r'async\s+function\s+|func\s+|fn\s+)',
+            re.IGNORECASE
+        )
+        
+        for line in lines:
+            line_len = len(line) + 1
+            is_boundary = bool(boundary_regex.match(line))
+            
+            # Start a new chunk at logical boundaries or when size is exceeded
+            if (is_boundary and current_len >= chunk_size * 0.7) or (current_len + line_len > chunk_size):
+                if current_lines:
+                    chunk_content = "\n".join(current_lines)
+                    chunks.append(Chunker._make_chunk(chunk_content, [], chunk_idx))
+                    chunk_idx += 1
+                    
+                    # Implement overlap by copying the last lines up to the overlap length
+                    overlap_lines = []
+                    overlap_len = 0
+                    for ol in reversed(current_lines):
+                        if overlap_len + len(ol) + 1 > overlap:
+                            break
+                        overlap_lines.insert(0, ol)
+                        overlap_len += len(ol) + 1
+                    current_lines = overlap_lines
+                    current_len = overlap_len
+                    
+            current_lines.append(line)
+            current_len += line_len
+            
+        if current_lines:
+            chunk_content = "\n".join(current_lines)
+            chunks.append(Chunker._make_chunk(chunk_content, [], chunk_idx))
+            
+        return chunks
+
+    @staticmethod
+    def chunk_file(text: str, filename: str, chunk_size: int = 1000, overlap: int = 100) -> List[Dict[str, Any]]:
+        """
+        Intelligently chunk a file based on its type (code vs text).
+        """
+        if not text or not text.strip():
+            return []
+            
+        from pathlib import Path
+        ext = Path(filename).suffix.lower()
+        code_exts = {".py", ".js", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".cpp", ".c", ".h", ".cs", ".php", ".kt", ".swift", ".rb"}
+        
+        if ext in code_exts:
+            # Code-specific logical chunking (larger chunk size for code context)
+            code_chunk_size = max(3000, chunk_size * 3)
+            code_overlap = max(300, overlap * 3)
+            return Chunker.chunk_code(text, ext, chunk_size=code_chunk_size, overlap=code_overlap)
+        else:
+            # Normal text paragraph chunking
+            return Chunker.chunk_text(text, chunk_size=chunk_size, overlap=overlap)

@@ -1,1 +1,1 @@
-# Repository modules — clean data access layer
+# Init package

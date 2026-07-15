@@ -5,7 +5,6 @@ import {
   Trash2,
   ChevronRight,
   ChevronDown,
-  Link,
   FileText,
   X,
   Palette,

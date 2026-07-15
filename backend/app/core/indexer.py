@@ -40,11 +40,11 @@ async def tier1_metadata(file_path: Path) -> Dict[str, Any]:
 MAX_EMBED_CHUNKS = 50  # Cap embedding per file — prevents huge JSON/schema files from stalling
 
 
-async def tier2_embedding(file_id: int, text: str) -> int:
+async def tier2_embedding(file_id: int, text: str, filename: str) -> int:
     """Tier 2: Chunk + embed. Uses nomic-embed (fast)."""
     chunk_size = int(SQLiteDB.get_setting("chunk_size", "1000"))
     overlap = int(SQLiteDB.get_setting("chunk_overlap", "100"))
-    chunks = Chunker.chunk_text(text, chunk_size=chunk_size, overlap=overlap)
+    chunks = Chunker.chunk_file(text, filename, chunk_size=chunk_size, overlap=overlap)
     if not chunks:
         return 0
 
@@ -298,12 +298,12 @@ async def _do_index(file_path: Path, posix_path: str, filename: str, start: floa
     chunk_count = 0
     if ollama_online and full_text.strip():
         print(f"[T2] Embedding: {filename}")
-        chunk_count = await tier2_embedding(file_id, full_text)
+        chunk_count = await tier2_embedding(file_id, full_text, filename)
         # Auto-link to semantically similar files
         await auto_link_similar(file_id, file_node_id)
     elif full_text.strip():
         # Still save chunks for keyword search (FTS), just skip vector embedding
-        chunks = Chunker.chunk_text(full_text)
+        chunks = Chunker.chunk_file(full_text, filename)
         for c in chunks:
             try:
                 SQLiteDB.insert_chunk(file_id, c["index"], c["content"][:8000], c["hash"])
@@ -336,34 +336,58 @@ async def _do_index(file_path: Path, posix_path: str, filename: str, start: floa
 
 
 def cleanup_stale_files() -> int:
-    """Remove DB entries for files that no longer exist on disk. Returns count removed."""
+    """Remove DB entries for files that no longer exist on disk or are not in monitored paths. Returns count removed."""
     from app.db.connection import get_db_connection
     from app.db.vector import VectorDB
+    from app.db.repos.settings_repo import SettingsRepo
+    import os
+    
     conn = get_db_connection()
     rows = conn.execute("SELECT id, path FROM files").fetchall()
+    
+    monitored_paths = SettingsRepo.get_monitored_paths()
+    # Normalize monitored paths
+    norm_monitored = [os.path.normpath(p).lower() for p in monitored_paths]
+    
     removed = 0
     for row in rows:
-        # Convert posix path back to Windows path for existence check
-        try:
-            disk_path = Path(row["path"].replace("/", "\\"))
-            if not disk_path.exists():
-                # Remove file + chunks + FTS + vectors + graph edges
-                conn.execute("DELETE FROM chunks WHERE file_id = ?", (row["id"],))
-                conn.execute("DELETE FROM chunks_fts WHERE chunk_id IN (SELECT id FROM chunks WHERE file_id = ?)", (row["id"],))
-                conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
-                node_id = f"file:{row['path']}"
-                conn.execute("DELETE FROM edges WHERE source = ? OR target = ?", (node_id, node_id))
-                conn.execute("DELETE FROM nodes WHERE id = ?", (node_id,))
-                try:
-                    VectorDB.delete_chunks_by_file_id(row["id"])
-                except Exception:
-                    pass
-                removed += 1
-        except Exception:
-            pass
+        path_str = row["path"]
+        # Convert path to system path for normalized comparison
+        file_path_norm = os.path.normpath(path_str).lower()
+        
+        # Check if under monitored paths
+        in_monitored = False
+        for mp in norm_monitored:
+            if file_path_norm == mp or file_path_norm.startswith(mp + os.sep) or file_path_norm.startswith(mp + "/"):
+                in_monitored = True
+                break
+                
+        # Check if exists on disk
+        exists = False
+        if in_monitored:
+            try:
+                disk_path = Path(path_str.replace("/", "\\"))
+                exists = disk_path.exists()
+            except Exception:
+                pass
+                
+        if not in_monitored or not exists:
+            # Remove file + chunks + FTS + vectors + graph edges
+            conn.execute("DELETE FROM chunks WHERE file_id = ?", (row["id"],))
+            conn.execute("DELETE FROM chunks_fts WHERE chunk_id IN (SELECT id FROM chunks WHERE file_id = ?)", (row["id"],))
+            conn.execute("DELETE FROM files WHERE id = ?", (row["id"],))
+            node_id = f"file:{path_str}"
+            conn.execute("DELETE FROM edges WHERE source = ? OR target = ?", (node_id, node_id))
+            conn.execute("DELETE FROM nodes WHERE id = ?", (node_id,))
+            try:
+                VectorDB.delete_chunks_by_file_id(row["id"])
+            except Exception:
+                pass
+            removed += 1
+            
     if removed:
         conn.commit()
-        print(f"[CLEANUP] Removed {removed} stale files from DB")
+        print(f"[CLEANUP] Removed {removed} stale/unmonitored files from DB")
     return removed
 
 
@@ -472,74 +496,4 @@ async def index_all(paths: list[str] = None):
     }
 
 
-async def summarize_all():
-    """Tier 4: AI Summarize All files. Manual trigger. Generates AI summary for all indexed files."""
-    if indexing_state.running:
-        return {"status": "already_running", **indexing_state.snapshot()}
 
-    indexing_state.running = True
-    indexing_state.done = 0
-    indexing_state.errors = 0
-    indexing_state.current_file = ""
-    indexing_state.started_at = time.time()
-
-    try:
-        # Check Ollama availability
-        ollama_online = False
-        try:
-            import httpx
-            async with httpx.AsyncClient(timeout=2.0) as client:
-                r = await client.get(f"{settings.OLLAMA_HOST}/api/tags")
-                ollama_online = r.status_code == 200
-        except Exception:
-            pass
-
-        if not ollama_online:
-            raise Exception("Ollama is offline. Cannot perform AI summarization.")
-
-        # Get all files from database
-        from app.db.sqlite import get_db_connection
-        conn = get_db_connection()
-        files = conn.execute("SELECT id, path, filename FROM files").fetchall()
-        conn.close()
-
-        indexing_state.total = len(files)
-        print(f"[SUMMARIZE-ALL] Starting AI summary for {len(files)} files...")
-
-        for i, file in enumerate(files):
-            if not indexing_state.running:
-                break
-            fp_path = Path(file["path"])
-            indexing_state.current_file = file["filename"]
-            indexing_state.done = i
-
-            if not fp_path.exists():
-                continue
-
-            try:
-                # Parse text
-                parsed = DocumentParser.parse_file(fp_path)
-                full_text = parsed["text"]
-                if full_text.strip():
-                    print(f"[T4] Summarizing: {file['filename']}")
-                    activity_logger.info("indexer", f"T4 summarizing: {file['filename']}")
-                    summary_data = await tier3_summary(full_text, file["filename"])
-                    
-                    # Update file summary in DB
-                    conn = get_db_connection()
-                    conn.execute("UPDATE files SET summary = ? WHERE id = ?", (summary_data["summary"], file["id"]))
-                    conn.commit()
-                    conn.close()
-            except Exception as e:
-                indexing_state.errors += 1
-                print(f"[SUMMARIZE-ALL] Error summarizing {file['filename']}: {e}")
-            await asyncio.sleep(0.1)  # yield to event loop & avoid CPU choke
-
-        indexing_state.done = len(files)
-    finally:
-        indexing_state.running = False
-
-    return {
-        "status": "completed",
-        **indexing_state.snapshot()
-    }
